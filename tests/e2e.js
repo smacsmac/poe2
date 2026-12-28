@@ -16,6 +16,15 @@ global.window = global.window || {};   // the page's own lists, for counts
 const SPECIALS = (require('../src/specials.js'), global.window.SPECIALS);
 const CHANGES = (require('../src/changes.js'), global.window.CHANGES);
 const PAGE = path.join(__dirname, '..', 'docs', 'index.html');
+/* The built page with one day's prices (tests/prices-fixed.js), dated today: src/prices.js moves every day, and with it
+   the advice these walks read. */
+const TODAY = new Intl.DateTimeFormat('en-US', { month: 'long', day: 'numeric', year: 'numeric', timeZone: 'UTC' }).format(new Date());
+function page() {
+  const html = fs.readFileSync(PAGE, 'utf8'), live = fs.readFileSync(path.join(__dirname, '../src/prices.js'), 'utf8');
+  assert.ok(html.includes(live), 'docs/index.html is built from src/prices.js: run npm run build');
+  const fixed = fs.readFileSync(path.join(__dirname, 'prices-fixed.js'), 'utf8').replace(/date: '[^']*'/, () => `date: '${TODAY}'`);
+  return html.replace(live, () => fixed);
+}
 let URL = '';   // served from here while the walks run, so storage behaves as on the real page
 const OUT = path.join(__dirname, 'shots');
 fs.mkdirSync(OUT, { recursive: true });
@@ -56,7 +65,8 @@ async function addTarget(page, side, i, query, famText) {
 }
 
 (async () => {
-  const server = http.createServer((req, res) => { res.setHeader('Content-Type', 'text/html; charset=utf-8'); res.end(fs.readFileSync(PAGE)); });
+  const html = page();
+  const server = http.createServer((req, res) => { res.setHeader('Content-Type', 'text/html; charset=utf-8'); res.end(html); });
   await new Promise((ok) => server.listen(0, '127.0.0.1', ok));
   URL = 'http://127.0.0.1:' + server.address().port + '/';
   const browser = await chromium.launch(process.env.CHROMIUM_PATH ? { executablePath: process.env.CHROMIUM_PATH } : {});
@@ -565,7 +575,7 @@ async function addTarget(page, side, i, query, famText) {
   // Moving a mod to another row of its box: Cold Resistance kept in place of Fire Resistance (drag, keyboard, Keep)
   const MOVE_STATE = (() => {
     const DATA = require('../data/data.json');
-    const E = require('../src/engine.js').createEngine(DATA, require('../src/prices.js'));
+    const E = require('../src/engine.js').createEngine(DATA, require('./prices-fixed.js'));
     const cat = E.catalog('Secured Wraps', 82);
     const mi = (s, t, tl) => E.tierOptions(cat, cat.sides[s].find((x) => x.t === t).f).find((o) => o.label === tl).mi;
     const k = (s, t, tl) => ({ k: DATA.ids[mi(s, t, tl)] });

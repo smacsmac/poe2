@@ -1,0 +1,61 @@
+# New prices on the site every day, by themselves: fetch them from poe.ninja, rebuild the page, run the tests, commit to
+# main and have GitHub Pages serve it. When poe.ninja doesn't answer or its prices look wrong, the ones there are stay,
+# and the job only fails (GitHub then emails) once they are 4 days old. The copy on claude.ai isn't touched.
+# On any other branch it's a dry run: everything but the commit.
+name: Daily prices
+
+on:
+  schedule:
+    - cron: '23 5 * * *'   # UTC, off the hour: GitHub is busiest on it
+  workflow_dispatch:
+  push:
+    paths: ['.github/workflows/prices.yml', 'scripts/prices.js']
+
+permissions:
+  contents: write
+  pages: write
+
+concurrency:
+  group: prices
+
+jobs:
+  prices:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v6
+
+      - name: Fetch the prices (one request every 2 seconds)
+        run: node scripts/prices.js --daily
+
+      - name: Build the page and test it
+        run: npm run build && npm test
+
+      - name: Commit them
+        id: commit
+        if: github.ref_name == github.event.repository.default_branch || github.event_name == 'schedule'
+        run: |
+          if git diff --quiet src/prices.js; then echo "Nothing new."; exit 0; fi
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add src/prices.js docs/index.html
+          git commit -m "Prices of $(node -p 'require("./src/prices.js").date')"
+          git push
+          echo "pushed=true" >> "$GITHUB_OUTPUT"
+
+      # GitHub doesn't rebuild a Pages site for a commit pushed with the job's own token, so ask for it, then make sure
+      # the site serves this very page.
+      - name: Put them on the site
+        if: steps.commit.outputs.pushed == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh api -X POST "repos/$GITHUB_REPOSITORY/pages/builds" --jq .status
+          site=$(gh api "repos/$GITHUB_REPOSITORY/pages" --jq .html_url)
+          want=$(sha256sum < docs/index.html)
+          for i in $(seq 40); do
+            sleep 10
+            if [ "$(curl -sL "$site?t=$GITHUB_RUN_ID$i" | sha256sum)" = "$want" ]; then echo "The site has them."; exit 0; fi
+          done
+          echo "::error title=The site still has the old prices::They are on main, but GitHub Pages hasn't served them after 7 minutes."
+          exit 1

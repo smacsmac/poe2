@@ -2,7 +2,7 @@
 const test = require('node:test');
 const assert = require('node:assert');
 const DATA = require('../data/data.json');
-const PRICES = require('../src/prices.js');
+const PRICES = require('./prices-fixed.js');   // the prices of one day: src/prices.js moves every day, and with it the advice
 const { createEngine } = require('../src/engine.js');
 
 const E = createEngine(DATA, PRICES);

@@ -73,7 +73,11 @@
   function cap1(s) { return s.charAt(0).toUpperCase() + s.slice(1); }
   function plural(n, w, ws) { return n + ' ' + (n === 1 ? w : (ws || w + 's')); }
   /* How old the prices are, once it matters: "", ", 5 days ago". */
-  function priceDays() { var t = Date.parse(PRICES.date); return t ? Math.floor((Date.now() - t) / 864e5) : 0; }
+  function priceDays() {
+    var d = PRICES.date.split('–'), from = d[0].split(' ')[0], to = d.length > 1 ? (/^\d/.test(d[1]) ? from + ' ' : '') + d[1] : d[0];   // "December 27–28, 2026" is the 28th
+    var t = Date.parse(to);
+    return t ? Math.floor((Date.now() - t) / 864e5) : 0;
+  }
   function priceAge() { var d = priceDays(); return d > 2 ? ', ' + d + ' days ago' : ''; }
   function ago(t) {
     var s = Math.max(0, (Date.now() - t) / 1000);
