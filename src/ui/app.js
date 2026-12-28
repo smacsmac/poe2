@@ -44,6 +44,9 @@
     if (ex < 0.95) return '<1 ex';
     return Math.max(1, Math.round(ex)) + ' ex';
   }
+  /* A price that isn't known never reads as cheap or free. */
+  function aboutTry(v, known) { var t = tryTxt(v, known); return t === 'price unknown' ? 'Price unknown' : 'About ' + t; }
+  function tryTxt(v, known) { return v <= 1e-9 && !known ? 'price unknown' : fmt(v) + ' a try' + (known ? '' : ' (some prices unknown)'); }
   /* A rough figure: two significant figures from 100 div up ("2,600 div"), else as fmt. */
   function est(v) {
     if (!isFinite(v)) return 'very high';
@@ -92,6 +95,13 @@
   function famOf(mi) { return MODS[mi].f; }
 
   /* ---------- state ---------- */
+  /* The price leagues (the columns of prices.js): the current one, softcore and hardcore, then the permanent ones.
+     LG_NOTE is said when you switch to one of those. */
+  var LG_NAME = { sc: 'Conquerors of Wraeclast', hc: 'HC Conquerors of Wraeclast', ea: 'Early Access', std: 'Standard' };
+  var LG_NOTE = {
+    ea: 'Early Access prices: the league your characters from before 1.0 are in. Fewer people trade there, so check before a big buy. Items nobody trades show no price.',
+    std: 'Standard prices: the permanent league that started with 1.0. Hardly anyone trades there yet, so most items have no price. Characters from before 1.0 are in Early Access.'
+  };
   var app = { view: 'design', league: 'sc', curId: null, crafts: {}, pk: null, ui: { opt: null, optFor: null, doneAll: false, open: {}, confirmDel: null, confirmReset: false, costTok: 0, costTimer: null, shop: false, costMore: false } };
 
   function defaultBase(cls) {
@@ -296,7 +306,7 @@
     try {
       var raw = JSON.parse(txt || 'null');
       if (!raw || typeof raw !== 'object') return;
-      app.league = raw.league === 'hc' ? 'hc' : 'sc';   // a league of an earlier season is over: the current one
+      app.league = E.leagueOf(raw.league);   // a league of an earlier season is over: the current one
       if (raw.view === 'design' || raw.view === 'plan' || raw.view === 'ref' || raw.view === 'story') app.view = raw.view;
       Object.keys(raw.crafts || {}).forEach(function (id) { var c = unpackCraft(raw.crafts[id]); if (c) app.crafts[id] = c; });
       if (raw.cur && app.crafts[raw.cur]) app.curId = raw.cur;
@@ -587,7 +597,7 @@
     var m = E.methods(cat, tt);
     var st = rmap[tt.f];
     var r = { line: '', odds: '', warn: false, kind: st ? st.kind : 'none' };
-    var slamOdds = m.slam || m.rune ? E.oddsLabel(E.slamOddsFor(design, tt).greater) : '';
+    var so = E.slamOddsFor(design, tt), slamOdds = m.slam || m.rune ? E.oddsLabel(so.greater) : '';
     if (st) {
       switch (st.kind) {
         case 'base': r.line = st.key === 'tree' ? '<b>Genesis Tree</b> · on the ' + esc(CLS[cat.cls].n.toLowerCase()) + ' you start from' : 'On the magic base you buy or roll'; r.odds = 'base'; return r;
@@ -596,8 +606,8 @@
         case 'craft': r.line = 'Crafted slot · <b>' + esc(st.mats[st.mats.length - 1].n) + '</b>'; r.odds = 'certain'; return r;
         case 'desec': r.line = (m.desecOnly && m.other.length ? '<b>Altered Collarbone</b>' : 'Desecration') + ' · pick it from 3 at the Well of Souls (' + esc(E.oddsLabel(st.odds.p)) + ' it’s offered)'; r.odds = 'pick'; return r;
         case 'blood': r.line = 'Bloodmark · <b>' + esc(st.mats[0].n) + '</b>, then Varric’s Reforging Bench'; r.odds = E.oddsLabel(st.odds.p); return r;
-        case 'regal': r.line = 'Perfect Regal might land it; otherwise an Exalt slam, ' + esc(slamOdds) + ' per Greater Exalt'; r.odds = slamOdds; return r;
-        default: r.line = (m.rune ? 'Socket <b>' + esc(quote(m.rune)) + '</b> first, then an Exalt slam · ' : 'Exalt slam · ') + esc(slamOdds) + ' per Greater Exalt' + (m.essEarly.length ? ' · or <b>' + esc(m.essEarly[0].name) + '</b>' : ''); r.odds = slamOdds; return r;
+        case 'regal': r.line = esc(so.regal) + ' might land it; otherwise an Exalt slam, ' + esc(slamOdds) + ' per ' + so.orb; r.odds = slamOdds; return r;
+        default: r.line = (m.rune ? 'Socket <b>' + esc(quote(m.rune)) + '</b> first, then an Exalt slam · ' : 'Exalt slam · ') + esc(slamOdds) + ' per ' + so.orb + (m.essEarly.length ? ' · or <b>' + esc(m.essEarly[0].name) + '</b>' : ''); r.odds = slamOdds; return r;
       }
     }
     r.warn = true;
@@ -1093,7 +1103,7 @@
     var need = mats.filter(function (m) { return !m.opt; });
     if (!need.length) return '';
     var r = E.matsCost(need, app.league);
-    return '<p class="pertry"><span>Per try' + (r.known ? '' : ' (some prices unknown)') + '</span><b>' + esc(fmt(r.sum)) + '</b></p>';
+    return '<p class="pertry"><span>Per try' + (r.known || r.sum <= 1e-9 ? '' : ' (some prices unknown)') + '</span><b>' + esc(r.known || r.sum > 1e-9 ? fmt(r.sum) : 'not priced') + '</b></p>';
   }
   function stepKey(c, step) { return c.id + ':' + c.hist.length + ':' + step.kind + ':' + (step.side === undefined ? '' : step.side); }
   function curOption(c, step) {
@@ -1119,7 +1129,7 @@
       h += '<p class="q">Choose how</p><div class="opts" role="radiogroup" aria-label="Ways to make room">';
       step.options.forEach(function (o, i) {
         var on = o === opt, ch = chs ? chs[i] : null;
-        var cell = ch ? choiceCell(ch, K.cc ? K.cc[i] : null) : esc(o.mats.length ? fmt(o.cost) + ' a try' : 'free');
+        var cell = ch ? choiceCell(ch, K.cc ? K.cc[i] : null) : esc(o.mats.length ? tryTxt(o.cost, o.known) : 'free');
         h += '<button type="button" class="opt" role="radio" aria-checked="' + on + '" data-act="opt" data-k="' + o.key + '"><span class="dot"></span>' +
           '<span class="ol">' + esc(o.label) + (o.key === step.recommended ? '<span class="rec">Suggested</span>' : '') + '</span><span class="oc"' + (ch ? ' data-ck="' + ch.key + '"' : '') + '>' + cell + '</span>' +
           '<span class="ot">' + esc(o.text) + '</span></button>';
@@ -1271,7 +1281,6 @@
      "If every roll lands" prices the steps once; "on average" follows the steps after every miss (E.costPlan). Both
      are rough: every tier counts as equally likely, and magic bases are counted, never priced. The average can take a
      few frames on a new design, so the page renders at once and the figures are patched in when ready. */
-  var LG_NAME = { sc: 'Conquerors of Wraeclast', hc: 'HC Conquerors of Wraeclast' };
   var deriveCache = new WeakMap();
   /* An entry saved before spend was recorded: priced from its step's title, cached per entry and design. */
   function derivedSpend(c, h) {
@@ -1314,7 +1323,7 @@
   function inTenWithout(p) { var n = Math.round(p * 10); return (n >= 10 ? 'nearly always' : Math.max(1, n) + ' in 10') + ' without'; }
   function missText(m) {
     if (!m) return '';
-    if (m.type === 'fix') return 'each one is fixed with ' + m.label + ' (' + fmt(m.each) + ' a try).';
+    if (m.type === 'fix') return 'each one is fixed with ' + m.label + ' (' + tryTxt(m.each, m.known) + ').';
     if (m.type === 'restart') return 'each one means a new ' + baseWord()[0] + '.';
     if (m.type === 'skip') return 'a miss there means skipping ' + m.what + '.';
     return 'they make later steps dearer.';
@@ -1355,7 +1364,7 @@
     if (!cp) h += '<p class="cost-line cost-avg">Working out the average with misses…</p>';
     else if (cp.capped) { h += '<p class="cost-line cost-avg"><b>Very high</b> on average: ' + cappedText(cp) + '</p>'; more = true; }
     else if (happy.restart) {
-      h += '<p class="cost-line cost-avg"><b>' + esc(avgTxt(cp.avg.div)) + '</b> on average from a new base, following the steps, plus ' + basesTxt(cp.avg.bases) + (cp.avg.unknown ? ' (some prices unknown)' : '') + '</p>';
+      h += '<p class="cost-line cost-avg"><b>' + esc(cp.avg.unknown && cp.avg.div <= 1e-9 ? 'Not priced' : avgTxt(cp.avg.div)) + '</b> on average from a new base, following the steps, plus ' + basesTxt(cp.avg.bases) + (cp.avg.unknown ? ' (some prices unknown)' : '') + '</p>';
       more = true;
     } else if (avgShown(happy, cp)) {
       var stop = Math.round(cp.avg.stop * 10);
@@ -1382,17 +1391,20 @@
   }
   /* One choice's figures: what it still costs to finish, and its price now. x is its E.choiceCosts entry, or null while
      the average is worked out. */
+  function runeTxt() { var v = E.price('Astrid\'s Creativity', app.league); return 'the rune: ' + (v === null ? 'price unknown' : fmt(v)); }
   function choiceCell(ch, x) {
     var fin, sub;
     if (!x) {
       fin = '… to finish';
-      sub = ch.kind === 'restart' ? '+ a ' + baseWord()[0] : ch.kind === 'skip' ? 'free' : ch.kind === 'astrid' ? 'the rune: ' + fmt(E.price('Astrid\'s Creativity', app.league))
-        : fmt(E.matsCost(ch.op.mats.filter(function (m) { return !m.opt; }), app.league).sum) + ' a try';
+      var mc = ch.op && ch.op.mats.length ? E.matsCost(ch.op.mats.filter(function (m) { return !m.opt; }), app.league) : null;
+      sub = ch.kind === 'restart' ? '+ a ' + baseWord()[0] : ch.kind === 'skip' ? 'free' : ch.kind === 'astrid' ? runeTxt()
+        : mc ? tryTxt(mc.sum, mc.known) : 'free';
     } else if (!isFinite(x.finish)) { fin = x.loop ? '<b>Can’t finish</b>' : '<b>Very high</b>'; sub = x.loop ? 'the steps loop from there' : '200+ ' + baseWord()[1]; }
     else {
-      fin = '<b>' + esc(avgTxt(x.finish)) + '</b> ' + (x.stop >= 0.5 ? 'until it stops again' : 'to finish');
-      sub = x.kind === 'restart' ? '+ ' + basesTxt(x.bases) : x.kind === 'astrid' ? 'the rune: ' + fmt(x.now)
-        : x.now > 0 ? fmt(x.now) + ' a try' + (x.known ? '' : ' (some prices unknown)') : 'free';
+      fin = x.sure || x.finish > 1e-9 ? '<b>' + esc(avgTxt(x.finish)) + '</b> ' + (x.stop >= 0.5 ? 'until it stops again' : 'to finish') : '<b>Not priced</b>';
+      sub = x.kind === 'restart' ? '+ ' + basesTxt(x.bases) : x.kind === 'astrid' ? runeTxt()
+        : x.now > 0 || !x.known ? tryTxt(x.now, x.known) : 'free';
+      if (!x.sure && x.finish > 1e-9 && sub.indexOf('unknown') < 0) sub += ' (some prices unknown)';
       // a cheaper figure that often drops a target says so
       if (x.kind !== 'skip' && x.lose >= 0.2 && x.loseName) sub += ' · ' + inTenWithout(x.lose) + ' ' + x.loseName;
     }
@@ -1405,7 +1417,7 @@
     return cc.filter(function (x) { return x.keeps && (x.lose || 0) < 0.05 && isFinite(x.finish) && x.stop < 0.5; }).sort(function (a, b) { return a.finish - b.finish; });
   }
   function cheaperThanSuggested(cc, rec) {
-    if (!cc) return null;
+    if (!cc || cc.some(function (x) { return !x.sure; })) return null;   // with prices missing the figures don't compare
     var keep = keepAll(cc);
     var sug = rec ? cc.find(function (x) { return x.key === rec; }) : null;
     if (!sug || keep.indexOf(sug) < 0 || !keep[0] || keep[0] === sug) return null;
@@ -1414,7 +1426,7 @@
     return keep[0].finish < margin * sug.finish ? { best: keep[0], sug: sug } : null;
   }
   function costHint(cc, rec) {
-    if (!cc) return '';
+    if (!cc || cc.some(function (x) { return !x.sure; })) return '';
     var keep = keepAll(cc);
     var ch = cheaperThanSuggested(cc, rec);
     if (ch) {
@@ -1573,7 +1585,7 @@
   }
   function shopRowName(r) { return r.n + (r.approx ? ' (the Anvil shows the exact amount)' : ''); }
   /* What optional items are for, in the repair kit. */
-  var OPT_NOTE = { ptrans: 'to roll the base yourself', gaug: 'to roll the base yourself', divine: 'rerolls low values at the end', artificer: 'adds sockets for runes', o_gr_ex: 'two slams at once' };
+  var OPT_NOTE = { trans: 'to roll the base yourself', gtrans: 'to roll the base yourself', ptrans: 'to roll the base yourself', aug: 'to roll the base yourself', gaug: 'to roll the base yourself', divine: 'rerolls low values at the end', artificer: 'adds sockets for runes', o_gr_ex: 'two slams at once' };
   function listOr(a) { return a.length < 2 ? a.join('') : a.slice(0, -1).join(', ') + ' or ' + a[a.length - 1]; }
   /* The list in two groups: essentials the steps use every time, and the repair kit (what a miss calls for, and the
      optional extras), plus misses that aren't items. Each item has a key for its tick box. */
@@ -1629,7 +1641,7 @@
         G.notes.map(function (t) { return '<p class="sm">' + esc(t) + '</p>'; }).join('') + '</div>';
     }
     if (!G.base && !G.ess.length && !G.repair.length) h += '<p class="sm">Nothing to buy until you choose how to go on: each choice on the current step says what it needs.</p>';
-    if (px) h += '<p class="sm">' + LG_NAME[app.league] + ' prices, ' + esc(PRICES.date) + '. Rough.</p><p class="shop-tot" id="shop-avg">' + shopTotal(D) + '</p>';
+    if (px) h += '<p class="sm">' + LG_NAME[app.league] + ' prices, ' + esc(PRICES.date) + '. Rough' + (app.league === 'std' ? ', and most items have no price there' : '') + '.</p><p class="shop-tot" id="shop-avg">' + shopTotal(D) + '</p>';
     var ticked = Object.keys(got).length;
     h += '<div class="shop-foot"><button type="button" class="btn small" data-act="shop-copy">' + ico('u-copy') + 'Copy list</button>' +
       (ticked ? '<button type="button" class="btn small quiet" data-act="shop-untick">Untick all</button>' : '') +
@@ -2230,7 +2242,8 @@
   }
   function finishText(x) {
     if (!isFinite(x.finish)) return x.loop ? 'can’t finish (after it the steps can loop)' : 'very high to finish (it would take more than 200 ' + baseWord()[1] + ')';
-    return aboutTxt(x.finish) + (x.stop >= 0.5 ? ' until it stops again' : ' to finish');
+    if (!x.sure && x.finish <= 1e-9) return 'what it costs to finish isn’t known';
+    return aboutTxt(x.finish) + (x.stop >= 0.5 ? ' until it stops again' : ' to finish') + (x.sure ? '' : ' (some prices unknown)');
   }
   function stepDetail(c, step, cc) {
     var L = [step.title];
@@ -2243,8 +2256,8 @@
       step.options.forEach(function (o, i) {
         var x = cc && cc[i];
         var lost = x && x.kind !== 'skip' && x.lose >= 0.2 && x.loseName ? ' (' + inTenWithout(x.lose) + ' ' + x.loseName + ')' : '';
-        var cost = !x ? (o.mats.length ? ' About ' + fmt(o.cost) + ' a try.' : ' Free.')
-          : x.kind === 'fix' ? ' About ' + fmt(x.now) + ' a try; ' + finishText(x) + '.'
+        var cost = !x ? (o.mats.length ? ' ' + aboutTry(o.cost, o.known) + '.' : ' Free.')
+          : x.kind === 'fix' ? ' ' + aboutTry(x.now, x.known) + '; ' + finishText(x) + '.'
             : x.kind === 'skip' ? ' Free now; ' + finishText(x) + ' without ' + o.label.replace(/^Skip /, '') + '.'
               : ' Free now; ' + finishText(x) + (isFinite(x.finish) ? ' from a new base, plus ' + basesTxt(x.bases) : '') + '.';
         L.push('- ' + o.label + (o.key === step.recommended ? ' (suggested)' : o === opt ? ' (my choice)' : '') + ': ' + dash(o.text) + (lost ? cost.replace(/\.$/, lost + '.') : cost));
@@ -2517,12 +2530,18 @@
       h += '<p class="imp-side">' + (s ? 'Suffixes' : 'Prefixes') + '</p><ul class="imp-mods">' + list.map(function (m, i) {
         var f = E.MODS[m.mi].f, tl = E.labelTier(cat, { f: f, mi: m.mi });
         var extra = !have && i >= cat.caps[s] ? ' <span class="imp-x">no box left</span>' : '';
+        if (m.was) extra += ' <span class="imp-was">was ' + modHTML(m.was) + '</span>';
         return '<li><span>' + modHTML(E.famName(f)) + extra + '</span><span class="imp-tier">' + esc(tl.charAt(0) !== 'T' ? tierWord(tl) : tl + (m.desec ? ' · desecrated' : m.crafted ? ' · crafted' : m.fract ? ' · fractured' : '')) + '</span></li>';
       }).join('') + '</ul>';
     });
     if (!r.mods.length) h += '<p class="imp-err">' + (r.unidentified ? 'The item is unidentified: identify it first to import its mods.' : 'No mods recognised yet: only the base will be imported.') + '</p>';
     if (r.rarity === 'unique') h += '<p class="imp-note">Unique mods can’t be crafted, so only the base comes across.</p>';
-    if (r.skipped.length) h += '<p class="imp-note">Not recognised for this base, left out: ' + r.skipped.map(function (t) { return '<span class="imp-skip">' + esc(t) + '</span>'; }).join(', ') + '</p>';
+    // an older item: what a patch took out or changed is said apart from what wasn't recognised
+    function skipList(l) { return l.map(function (t) { return '<span class="imp-skip">' + esc(t) + '</span>'; }).join(', '); }
+    var lost = r.skipped.filter(function (t) { return r.retired.indexOf(t) < 0; });
+    if (r.mods.some(function (m) { return m.was; })) h += '<p class="imp-note">Patch 1.0 changed some of these mods. The list shows what each one is on new items now.</p>';
+    if (r.retired.length) h += '<p class="imp-note">Can’t roll on this base since patch 1.0, left out: ' + skipList(r.retired) + '</p>';
+    if (lost.length) h += '<p class="imp-note">Not recognised for this base, left out: ' + skipList(lost) + '</p>';
     el.innerHTML = h;
   }
   /* A whole design at once (an import or a special craft): the open craft if it's still empty, else a new one, so a
@@ -3326,7 +3345,9 @@
     if (!$('drawer').hidden) { closeDrawer(); e.preventDefault(); }
   });
   function setLeague(lg) {
-    app.league = lg === 'hc' ? 'hc' : 'sc';
+    lg = E.leagueOf(lg);
+    if (lg !== app.league && LG_NOTE[lg]) toast(LG_NOTE[lg], 7000);
+    app.league = lg;
     E.setLeague(app.league);
     document.querySelectorAll('[data-lg]').forEach(function (b) { b.setAttribute('aria-pressed', String(b.getAttribute('data-lg') === app.league)); });
     if (app.view === 'plan') renderPlanSteps();
@@ -3477,7 +3498,7 @@
   var h0 = (location.hash || '').replace('#', '');
   if (h0 === 'forge') h0 = 'plan';
   if (h0 === 'plan' || h0 === 'design' || h0 === 'ref' || h0 === 'reference' || h0 === 'story') app.view = h0 === 'reference' ? 'ref' : h0;
-  window.App = { get: function () { return app; }, league: function () { return app.league; }, toast: toast, go: go, craftText: function () { return craftText(cur()); } };
+  window.App = { get: function () { return app; }, league: function () { return app.league; }, leagueName: function () { return LG_NAME[app.league]; }, toast: toast, go: go, craftText: function () { return craftText(cur()); } };
   initFind();
   renderNewsDot();
   loadStory();

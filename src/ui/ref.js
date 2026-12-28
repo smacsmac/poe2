@@ -6,12 +6,13 @@
   var SRC_ORDER = ['Drops', 'Ritual', 'Abyss', 'Essence', 'Runes of Aldur', 'Breach', 'Delirium', 'Conquerors'];
   var SRC_VAR = { 'Drops': '--src-drops', 'Ritual': '--src-ritual', 'Abyss': '--src-abyss', 'Essence': '--src-essence', 'Runes of Aldur': '--src-aldur', 'Breach': '--src-breach', 'Delirium': '--src-delirium', 'Conquerors': '--src-conquest' };
   var TYPE_ORDER = ['Currency', 'Omen', 'Bone', 'Essence', 'Alloy', 'Material', 'Catalyst', 'Emotion', 'Socketable', 'Forgemark'];
-  function L(label, key) { var v = P[key] || [null, null]; return [label, v[0], v[1]]; }
-  function V(key) { return P[key] || [null, null]; }
+  var LGS = window.PRICES.leagues, NONE = LGS.map(function () { return null; });   // one column per price league
+  function L(label, key) { return [label].concat(V(key)); }
+  function V(key) { return P[key] || NONE; }
   var EMOTIONS = Object.keys(P).filter(function (k) { return /Liquid /.test(k) && k !== 'Liquid Verisium'; });
   var ALLOYS = ['Sovereign Alloy', 'Runic Alloy', 'Swift Alloy', 'Mystic Alloy', 'Prismatic Alloy', 'Adaptive Alloy', 'Protective Alloy', 'Expansive Alloy', 'Cyclonic Alloy', 'Celestial Alloy', 'Transcendent Alloy', "The Runebinder's Alloy", "The Runefather's Alloy"];
   function range(names) {
-    return [0, 1].map(function (i) {
+    return LGS.map(function (_, i) {
       var v = names.map(function (n) { return (P[n] || [])[i]; }).filter(function (x) { return x !== null && x !== undefined; });
       return v.length ? [Math.min.apply(null, v), Math.max.apply(null, v)] : [null, null];
     });
@@ -26,6 +27,7 @@
     { n: 'Orb of Annulment', t: 'Currency', w: 'Drops', what: 'Removes one random mod.', notes: 'Cheap but blind. Aim it with a Sinistral or Dextral Annulment omen, or Omen of Light for a desecrated mod.', p: { v: V('annul') } },
     { n: 'Divine Orb', t: 'Currency', w: 'Drops', what: 'Rerolls the numbers on every mod within its tier.', notes: 'A finishing step. It can roll values down, so stop once they’re good. Fractured mods keep their values.', p: { v: V('divine') } },
     { n: 'Fracturing Orb', t: 'Currency', w: 'Drops', what: 'Permanently locks one random mod on a rare with four or more mods.', notes: 'You can’t pick the mod, and a desecrated one can’t be locked. Used to protect keepers before a side annul. To replace mods with locked ones instead, see the Forgemarks.', p: { v: V('fracture') } },
+    { n: 'Hinekora’s Lock', t: 'Currency', w: 'Drops', what: 'Shows what the next currency would do to the item before you use it.', notes: 'Any change to the item uses it up. Very rare, so for the riskiest step of a very dear item.', p: { v: V('Hinekora\'s Lock') } },
     { n: 'Vaal Orb', t: 'Currency', w: 'Drops', what: 'Corrupts the item with a random outcome. Nothing can change it afterwards.', notes: 'Always the last step. An Architect’s Orb can still change a corrupted item, or destroy it.', p: { v: V('vaal') } },
     { n: 'Artificer’s Orb', t: 'Currency', w: 'Drops', what: 'Adds an augment socket to armour, a martial weapon, a wand or a staff.', notes: 'Add sockets and runes after the mods are final, unless a rune opens the mods you want (see Rune sets).', p: { v: V('artificer') } },
     { n: 'Orb of Extraction', t: 'Currency', w: 'Drops', what: 'Destroys an item and gives back the runes and other augments in its sockets.', notes: 'Not the Socket-bound ones, like Astrid’s Creativity or the rune sets.', p: { v: V('extract') } },
@@ -49,7 +51,7 @@
     { n: 'Omen of Dextral Necromancy', t: 'Omen', w: 'Abyss', what: 'Your next desecration adds a suffix.', notes: '', p: { v: V('o_dex_nec') } },
     { n: 'Omen of Abyssal Echoes', t: 'Omen', w: 'Abyss', what: 'Lets you reroll the three Well of Souls options once.', notes: 'You still pick from one set of three.', p: { v: V('o_echo') } },
     { n: 'Omen of Light', t: 'Omen', w: 'Abyss', what: 'Your next Orb of Annulment removes only the desecrated mod.', notes: 'Undoes a bad pick so you can desecrate again. Drops from rares in Abyssal Depths.', p: { v: V('o_light') } },
-    { n: 'Lich omens', t: 'Omen', w: 'Abyss', what: 'Sovereign, Liege and Blackblooded force your next desecration to roll from Ulaman, Amanamu or Kurgal.', notes: 'Weapons and jewellery only. Swords, traps and daggers work since 1.0.1.', p: { lines: [L('Sovereign', 'o_sov'), L('Liege', 'o_liege'), L('Blackblooded', 'o_black')] } },
+    { n: 'Lich omens', t: 'Omen', w: 'Abyss', what: 'Sovereign, Liege and Blackblooded force your next desecration to roll from Ulaman, Amanamu or Kurgal.', notes: 'Weapons, amulets and rings only: the game doesn’t count belts or quivers. Not with an Altered Collarbone. Swords, traps and daggers work since 1.0.1.', p: { lines: [L('Sovereign', 'o_sov'), L('Liege', 'o_liege'), L('Blackblooded', 'o_black')] } },
     { n: 'Gnawed bones', t: 'Bone', w: 'Abyss', what: 'Adds a hidden desecrated mod. Reveal it at the Well of Souls and pick one of three.', notes: 'Items up to item level 64 only. One desecrated mod per item.', p: { lines: [L('Rib', 'Gnawed Rib'), L('Jawbone', 'Gnawed Jawbone'), L('Collarbone', 'Gnawed Collarbone')] } },
     { n: 'Preserved bones', t: 'Bone', w: 'Abyss', what: 'Adds a hidden desecrated mod at any item level. Reveal it at the Well of Souls and pick one of three.', notes: 'Rib: armour. Jawbone: weapons and quivers. Collarbone: rings, amulets, belts. Cranium: jewels. On a full item it deletes a random mod first.', p: { lines: [L('Rib', 'Preserved Rib'), L('Jawbone', 'Preserved Jawbone'), L('Collarbone', 'Preserved Collarbone'), L('Cranium', 'Preserved Cranium')] } },
     { n: 'Ancient bones', t: 'Bone', w: 'Abyss', what: 'Like Preserved bones, but every option is mod level 40 or higher.', notes: 'Worth it for a final pick where tiers matter.', p: { lines: [L('Rib', 'Ancient Rib'), L('Jawbone', 'Ancient Jawbone'), L('Collarbone', 'Ancient Collarbone')] } },
@@ -65,17 +67,18 @@
     { n: 'Exceptional Verisium', t: 'Material', w: 'Runes of Aldur', what: 'Runeforges special bases at the Verisium Anvil, like Grasping Mail, and upgrades Kalguuran uniques.', notes: 'Grasping Mail takes 5 to become Runeforged, the first of three changes that make a Runefather’s Grasping Mail. From Expedition maps.', p: { v: V('xverisium') } },
     { n: 'Runic Alloys', t: 'Alloy', w: 'Runes of Aldur', what: 'Thirteen kinds. Each removes a random mod and adds an alloy-only crafted mod that depends on the item slot.', notes: 'Counts as your crafted mod. A Crystallisation omen picks the side. The Design screen shows which alloy gives what on your base.', p: { range: range(ALLOYS) } },
     { n: 'Astrid’s Creativity', t: 'Socketable', w: 'Runes of Aldur', what: 'A rune: the item can have one more crafted modifier, so two essence or alloy mods instead of one.', notes: 'Goes in an augment socket (add one with an Artificer’s Orb), so not on most jewellery or quivers. Socket it before the second crafted mod. It can’t be taken out again. Comes from rune recipes at Verisium Remnants.', p: { v: V('Astrid\'s Creativity') } },
+    { n: 'Serle’s Triumph', t: 'Socketable', w: 'Runes of Aldur', what: 'A rune: the item can have one more suffix, so four on a rare.', notes: 'It only makes room: you still add the suffix. Goes in an augment socket of armour or a weapon, and can’t be taken out again, so socket it when the other mods are done. The steps in the Forge don’t plan for it yet.', p: { v: V('Serle\'s Triumph') } },
     { n: 'Rune sets', t: 'Socketable', w: 'Runes of Aldur', what: 'Six runes let an item roll an extra set of mods: Kolr’s Hunt and Katla’s Gloom on gloves, Vorana’s Carnage on helmets, Medved’s Tending on body armour, Uhtred’s Sidereus on boots, Thrud’s Might on martial weapons.', notes: 'Socket it before the slams that need it. It’s Socket-bound: it can’t come out again. The picker shows the rune’s name on its mods.', p: { lines: [L('Kolr’s Hunt', "Kolr's Hunt"), L('Katla’s Gloom', "Katla's Gloom"), L('Vorana’s Carnage', "Vorana's Carnage"), L('Medved’s Tending', "Medved's Tending"), L('Uhtred’s Sidereus', "Uhtred's Sidereus"), L('Thrud’s Might', "Thrud's Might")] } },
     { n: 'Sovereign Alloy', t: 'Alloy', w: 'Runes of Aldur', what: 'Armour: (24–30)% increased Runic Ward. Weapons: (20–30)% increased effect of socketed augments. Jewellery and belts: (20–30)% larger explicit resistance rolls.', notes: 'The armour mod only scales that piece’s own Runic Ward, so Runeforge it.', p: { v: V('Sovereign Alloy') } },
 
     { n: 'Wombgifts', t: 'Material', w: 'Breach', what: 'Grow items on the Genesis Tree with Hiveblood: Signet for rings, Banded for belts, Ornate for amulets, Lavish for currency and catalysts.', notes: 'The tree’s passives give rings and belts caster or minion mods that currency can’t add, like Spell Damage or +1 to Level of all Spell Skills. The picker tags them “Genesis Tree”.', p: null },
-    { n: 'Altered Collarbone', t: 'Bone', w: 'Breach', what: 'Desecrates a rare amulet, ring or belt and can offer Otherworldly mods, which nothing else adds to a finished item.', notes: 'The game only says it has “a chance” to. Pick one of three at the Well of Souls, as with any bone. A Genesis Tree passive can grow it with your items.', p: { v: V('Altered Collarbone') } },
+    { n: 'Altered Collarbone', t: 'Bone', w: 'Breach', what: 'Desecrates a rare amulet, ring or belt and can offer Otherworldly mods, which nothing else adds to a finished item.', notes: 'The game only says it has “a chance” to. Pick one of three at the Well of Souls, as with any bone. It comes from a Lavish Wombgift on the Genesis Tree with the Curse of the Abyss passive. Lich omens don’t work with it.', p: { v: V('Altered Collarbone') } },
     { n: 'Essence of the Breach', t: 'Essence', w: 'Breach', what: 'Removes a random mod from a rare amulet or ring and adds +20% to Maximum Quality.', notes: 'The new mod is crafted and Fractured, so it takes your crafted slot for good, and the item can’t take Forgemarks after it.', p: { v: V('Essence of the Breach') } },
     { n: 'Catalysts', t: 'Catalyst', w: 'Breach', what: 'Add quality to rings and amulets that boosts mods with a matching tag. Refined ones do the same for jewels.', notes: 'Lavish Wombgifts grow them on the Genesis Tree. Omen of Catalysing Exaltation makes a slam favour the matching mods.', p: { lines: [L('Flesh (life)', 'Flesh Catalyst'), L('Skittering (speed)', 'Skittering Catalyst'), L('Sibilant (caster)', 'Sibilant Catalyst'), L('Reaver (attack)', 'Reaver Catalyst')] } },
     { n: 'Liquid Emotions', t: 'Emotion', w: 'Delirium', what: 'Instill amulets with notable passives, or remove a random mod from a rare jewel and add a guaranteed crafted one.', notes: 'Ancient ones are for Time-Lost jewels. Potent and Concentrated versions cost more.', p: { range: range(EMOTIONS) } },
     { n: 'Runes and Soul Cores', t: 'Socketable', w: 'Drops', what: 'Go in augment sockets for fixed bonuses.', notes: 'A new one destroys the old. An Orb of Extraction gives them back, but destroys the item. Soul Cores come mostly from the Trial of Chaos.', p: null },
 
-    { n: 'Iron Forgemarks', t: 'Forgemark', w: 'Conquerors', what: 'For weapons and quivers. Mark a mod of your choice, then Varric’s Reforging Bench turns it into a new random mod on the same side, Fractured.', notes: 'Mark as many mods as you like, but only on an item with no Fractured mod yet. Crimson works up to item level 64, Sanguine gives mod level 35+, Sovereign 50+. Castle treasuries often hold them.', p: { lines: [L('Crimson', 'Crimson Iron'), L('Sanguine', 'Sanguine Iron'), L('Sovereign', 'Sovereign Iron')] } },
+    { n: 'Iron Forgemarks', t: 'Forgemark', w: 'Conquerors', what: 'For weapons and quivers. Mark a mod of your choice, then Varric’s Reforging Bench turns it into a new random mod, Fractured. The game doesn’t say whether it stays on the same side; the app counts on it.', notes: 'Mark as many mods as you like, but only on an item with no Fractured mod yet. Crimson works up to item level 64, Sanguine gives mod level 35+, Sovereign 50+. Castle treasuries often hold them.', p: { lines: [L('Crimson', 'Crimson Iron'), L('Sanguine', 'Sanguine Iron'), L('Sovereign', 'Sovereign Iron')] } },
     { n: 'Hide Forgemarks', t: 'Forgemark', w: 'Conquerors', what: 'The same for armour and belts.', notes: 'Scarlet works up to item level 64, Incurable gives mod level 35+, Undying 50+.', p: { lines: [L('Scarlet', 'Scarlet Hide'), L('Incurable', 'Incurable Hide'), L('Undying', 'Undying Hide')] } },
     { n: 'Gold Forgemarks', t: 'Forgemark', w: 'Conquerors', what: 'The same for amulets and rings.', notes: 'Vermilion works up to item level 64, Auric gives mod level 35+, Eternal 50+.', p: { lines: [L('Vermilion', 'Vermilion Gold'), L('Auric', 'Auric Gold'), L('Eternal', 'Eternal Gold')] } },
     { n: 'Bloodvials', t: 'Forgemark', w: 'Conquerors', what: 'Put a Bloodmark in place of a suffix of your choice. The Reforging Bench turns it into a Bloodforged mod, which rolls nowhere else.', notes: 'One per item, at item level 65 or more, and it comes out Fractured. Komaki: weapons. Eldra: armour, shields, bucklers and foci. Rithva: amulets and rings. Sevira: amulets and belts. From the castles’ bosses.', p: { lines: [L('Komaki', 'Bloodvial of Komaki'), L('Eldra', 'Bloodvial of Eldra'), L('Rithva', 'Bloodvial of Rithva'), L('Sevira', 'Bloodvial of Sevira')] } },
@@ -107,7 +110,7 @@
     if (ex < 0.95) return '&lt;1 ex';
     return Math.max(1, Math.round(ex)) + ' ex';
   }
-  function li() { return lg() === 'hc' ? 1 : 0; }
+  function li() { return Math.max(0, LGS.indexOf(lg())); }
   function sortVal(r) {
     var p = r.p, i = li();
     if (!p) return null;
@@ -126,7 +129,7 @@
     if (!p) return '<div class="px"><span class="px-l">Varies</span><span class="px-v">—</span></div>';
     if (p.v) return '<div class="px"><span class="px-l">Each</span>' + val(p.v[i]) + '</div>';
     if (p.lines) return p.lines.map(function (l) { return '<div class="px"><span class="px-l">' + l[0] + '</span>' + val(l[1 + i]) + '</div>'; }).join('');
-    if (p.range) return '<div class="px"><span class="px-l">Range</span><span class="px-v">' + fmt(p.range[i][0]) + ' – ' + fmt(p.range[i][1]) + '</span></div>';
+    if (p.range) return '<div class="px"><span class="px-l">Range</span><span class="px-v">' + fmt(p.range[i][0]) + (p.range[i][1] === p.range[i][0] ? '' : ' – ' + fmt(p.range[i][1])) + '</span></div>';
     if (p.per) return '<div class="px"><span class="px-l">For ' + p.qty + '</span>' + val(p.per[i] === null ? null : p.per[i] * p.qty) + '</div>';
     return '';
   }
@@ -174,7 +177,7 @@
     });
     if (!list.length) html = '<tr class="empty"><td colspan="6">Nothing matches. Clear the search or pick another source.</td></tr>';
     rowsEl.innerHTML = html;
-    countEl.textContent = 'Showing ' + list.length + ' of ' + DATA.length + ' · prices for ' + (lg() === 'hc' ? 'HC Conquerors of Wraeclast' : 'Conquerors of Wraeclast');
+    countEl.textContent = 'Showing ' + list.length + ' of ' + DATA.length + ' · prices for ' + (window.App ? window.App.leagueName() : 'Conquerors of Wraeclast');
     clearEl.hidden = !(state.q || state.src !== 'All');
     document.querySelectorAll('#ledger thead th[data-key]').forEach(function (th) {
       var on = th.getAttribute('data-key') === state.sort;

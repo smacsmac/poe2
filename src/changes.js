@@ -2,6 +2,9 @@
    Newest first. A feature built over several versions is one line with a range (v: [from, to]).
    **Bold** marks a button or tab's name as the app shows it. Add a line for every version published to main. */
 window.CHANGES = [
+  { v: [17, 17], t: 'Prices from **Early Access**, where your characters from before 1.0 are, and from **Standard**: two more buttons next to the league switch.' },
+  { v: [17, 17], t: '**Import** reads older items better: mods that patch 1.0 changed show what they are now, and those it took out are listed.' },
+  { v: [17, 17], t: 'Checked against the game’s rules: the steps pick orbs that work at your item level, use lich omens only where they can, and no longer stop on some maces.' },
   { v: [16, 16], t: 'Updated for **patch 1.0** (Conquerors of Wraeclast): mods, tiers, bases, odds and the crafting steps, with prices from the new league, softcore or **Hardcore**.' },
   { v: [16, 16], t: 'Rings and belts have all their mods now, including the **Genesis Tree** ones: Spell Damage, Mana Cost Efficiency of Spells, +1 to Level of all Spell Skills, minion mods and more. Tags in the mod list say how to get each one.' },
   { v: [16, 16], t: 'The Forge knows the new ways to craft: Otherworldly mods from Altered Collarbones, Bloodmarks, the runes that open up new mods, and Forgemarks under **Make room**.' },

@@ -95,7 +95,7 @@ async function addTarget(page, side, i, query, famText) {
     await page.screenshot({ path: `${OUT}/${scheme}-design.png`, fullPage: true });
 
     // The header: full league names, and a Saved button that says where the craft is kept
-    assert.deepEqual(await page.locator('.bar [data-lg]').allInnerTexts(), ['Conquerors of Wraeclast', 'Hardcore']);
+    assert.deepEqual(await page.locator('.bar [data-lg]').allInnerTexts(), ['EA', 'Std', 'Conquerors of Wraeclast', 'Hardcore']);
     assert.equal(await page.locator('.bar .brand-v').innerText(), 'V' + require('../package.json').appVersion, 'the app version shows in the header');
     await page.waitForSelector('#saved[data-state="local"]');
     await page.click('#saved');
@@ -459,7 +459,7 @@ async function addTarget(page, side, i, query, famText) {
     const [sw, w] = await p.evaluate(() => [document.documentElement.scrollWidth, window.innerWidth]);
     assert.ok(sw <= w, 'no sideways scroll on a phone');
     assert.ok(await p.locator('.league-row').isVisible(), 'league switch under the header on a phone');
-    assert.deepEqual(await p.locator('.league-row [data-lg]').allInnerTexts(), ['SC', 'HC'], 'short league names on a phone');
+    assert.deepEqual(await p.locator('.league-row [data-lg]').allInnerTexts(), ['EA', 'Std', 'SC', 'HC'], 'short league names on a phone');
     assert.equal(await p.locator('#saved').innerText(), 'Saved');
     await p.screenshot({ path: `${OUT}/phone-plan.png`, fullPage: true });
     // The shopping list fits a phone too
@@ -783,6 +783,56 @@ async function addTarget(page, side, i, query, famText) {
       assert.ok(await r.locator('#d-item [data-act="d-pick"]').count() >= 4, name + ' has its boxes');
     }
     await rctx.close();
+  });
+
+  // The permanent leagues: their prices, their notes, what has no price there, and an older item's mods
+  for (const vp of [{ width: 1440, height: 1000, name: 'dark' }, { width: 400, height: 860, name: 'phone' }]) job('leagues ' + vp.name, async () => {
+    const lctx = await browser.newContext({ viewport: { width: vp.width, height: vp.height }, colorScheme: vp.name === 'dark' ? 'dark' : 'light' });
+    const l = await lctx.newPage();
+    l.on('pageerror', (e) => errors.push('leagues: ' + e.message));
+    await l.goto(URL);
+    const lg = (k) => l.locator(`[data-lg="${k}"]:visible`);
+    await addTarget(l, 0, 0, 'life', 'to maximum Life');
+    await addTarget(l, 0, 1, 'mana', 'to maximum Mana');
+    await addTarget(l, 1, 0, 'fire resistance', 'to Fire Resistance');
+    await l.locator('[data-act="to-plan"]').first().click();
+    await l.click('#p-item [data-act="rarity"][data-v="rare"]');
+    await l.click('.steps-tools [data-act="shop"]');
+    await l.check('[data-act="shop-prices"]');
+    await l.waitForSelector('#p-cost-body[aria-busy="false"]');
+    const now = await l.locator('#p-cost-body').innerText();
+    await lg('ea').click();
+    assert.match(await l.locator('#toast').innerText(), /characters from before 1\.0/);
+    assert.equal(await lg('ea').getAttribute('aria-pressed'), 'true');
+    assert.equal(await l.locator('[data-lg][aria-pressed="true"]:visible').count(), 1, 'one league at a time');
+    await l.waitForSelector('#p-cost-body[aria-busy="false"]');
+    assert.notEqual(await l.locator('#p-cost-body').innerText(), now, 'other prices');
+    await l.screenshot({ path: `${OUT}/${vp.name}-early-access.png`, fullPage: true });
+    await lg('std').click();
+    assert.match(await l.locator('#toast').innerText(), /^Standard prices/);
+    await l.waitForSelector('#p-cost-body[aria-busy="false"]');
+    assert.match(await l.locator('#p-cost').innerText(), /Not priced|not known|no price/i);
+    assert.doesNotMatch(await l.locator('#p-cost').innerText(), /\bfree\b|\bnothing\b|NaN|undefined/);
+    await l.screenshot({ path: `${OUT}/${vp.name}-standard.png`, fullPage: true });
+    await l.locator('[data-go="ref"]:visible').first().click();
+    await l.screenshot({ path: `${OUT}/${vp.name}-standard-ref.png` });
+    assert.doesNotMatch(await l.locator('#v-ref').innerText(), /NaN|undefined/);
+    await l.reload();
+    assert.equal(await l.evaluate(() => window.App.get().league), 'std', 'kept for the next visit');
+    assert.ok(await l.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'no sideways scroll');
+    // an item from before 1.0: what a mod was, and what the patch took out
+    await l.locator('[data-go="design"]:visible').first().click();
+    await l.locator('#v-design [data-act="imp-open"]').first().click();
+    await l.fill('#impbox textarea', 'Item Class: Staves\nRarity: Rare\nGale Song\nChiming Staff\n--------\nItem Level: 82\n--------\nGain 58% of Damage as Extra Cold Damage\n149% increased Cold Damage\n149% increased Critical Hit Chance for Spells');
+    await l.waitForSelector('.imp-mods li');
+    const prev = await l.locator('.imp-prev').innerText();
+    assert.match(prev, /since patch 1\.0, left out/i);
+    assert.match(prev, /149% increased Cold Damage/);
+    await l.fill('#impbox textarea', 'Item Class: Wands\nRarity: Rare\nGale Song\nAttuned Wand\n--------\nItem Level: 82\n--------\n98% increased Spell Damage\n+90 to maximum Mana\n39% increased Fire Damage');
+    await l.waitForSelector('.imp-was');
+    assert.match(await l.locator('.imp-prev').innerText(), /was \d+% increased/);
+    await l.screenshot({ path: `${OUT}/${vp.name}-old-import.png` });
+    await lctx.close();
   });
 
   // A save made by V15 (patch 0.5.5) in a real browser: every craft comes along, and each says what the patch changed on it

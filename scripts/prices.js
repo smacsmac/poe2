@@ -1,13 +1,14 @@
 #!/usr/bin/env node
 /* Refresh src/prices.js from poe.ninja's public price API.
- *   npm run prices                 fetch both leagues (one request every 2 seconds)
- *   npm run prices -- --from DIR   use files saved earlier: DIR/sc/<Type>.json and DIR/hc/<Type>.json
- * When a new league starts, change LEAGUES here and LG_NAME in src/ui/app.js.
+ *   npm run prices                 fetch every league (one request every 2 seconds, about 90 seconds)
+ *   npm run prices -- --from DIR   use files saved earlier: DIR/<code>/<Type>.json (sc, hc, ea, std)
+ * When a new league starts, change the first two of LEAGUES here and LG_NAME in src/ui/app.js. The last two are the
+ * permanent leagues: Early Access (characters from before 1.0 stay there) and Standard.
  */
 const fs = require('fs');
 const path = require('path');
 
-const LEAGUES = [['sc', 'Conquerors of Wraeclast'], ['hc', 'HC Conquerors of Wraeclast']];
+const LEAGUES = [['sc', 'Conquerors of Wraeclast'], ['hc', 'HC Conquerors of Wraeclast'], ['ea', 'Early Access'], ['std', 'Standard']];
 const TYPES = ['Currency', 'Ritual', 'Abyss', 'Essences', 'Verisium', 'Runes', 'Forgemarks', 'Breach', 'Delirium'];
 const API = 'https://poe.ninja/poe2/api/economy/exchange/current/overview';
 
@@ -31,7 +32,7 @@ const KEYS = {
 const NAMED = [
   /^(Gnawed|Preserved|Ancient|Altered) (Rib|Jawbone|Collarbone|Cranium)$/, /Essence\b/, /Alloy$/, /^Bloodvial of /, / (Iron|Hide|Gold)$/,
   /^Raw Bloodstone$/, /^Sanguar (Resin|Thread|Oil)$/, /Catalyst$/, /Liquid /,
-  /^(Astrid's Creativity|Kolr's Hunt|Katla's Gloom|Medved's Tending|Vorana's Carnage|Uhtred's Sidereus|Thrud's Might)$/
+  /^(Astrid's Creativity|Kolr's Hunt|Katla's Gloom|Medved's Tending|Vorana's Carnage|Uhtred's Sidereus|Thrud's Might|Serle's Triumph)$/, /^Hinekora's Lock$/
 ];
 
 const taken = [];   // when each file was fetched
@@ -57,10 +58,13 @@ async function load(code, league, type, from) {
     for (const type of TYPES) {
       const j = await load(code, league, type, from);
       if (!j || !j.lines.length) { console.warn('no ' + type + ' prices for ' + league); continue; }
-      if (!(j.core.rates.exalted > 0) || j.core.primary !== 'divine') throw new Error('unexpected price units for ' + league);
-      ex[code] = j.core.rates.exalted;
+      // a rich league is priced in divines, a poor one (Standard) in exalts: rates are what one of its unit is worth
+      const inDiv = j.core.primary === 'divine' ? 1 : j.core.primary === 'exalted' ? j.core.rates.divine : NaN;
+      const perDiv = j.core.primary === 'divine' ? j.core.rates.exalted : 1 / inDiv;
+      if (!(inDiv > 0) || !(perDiv > 0)) throw new Error('unexpected price units for ' + league);
+      ex[code] = Number(perDiv.toPrecision(4));
       const name = new Map(j.items.map((x) => [x.id, x.name]));
-      j.lines.forEach((l) => { if (name.get(l.id) && l.primaryValue > 0) table[i].set(name.get(l.id), l.primaryValue); });
+      j.lines.forEach((l) => { if (name.get(l.id) && l.primaryValue > 0) table[i].set(name.get(l.id), name.get(l.id) === 'Divine Orb' ? 1 : l.primaryValue * inDiv); });
     }
   }
   const row = (n) => { const v = table.map((t) => (t.has(n) ? Number(t.get(n).toPrecision(4)) : null)); return v.every((x) => x === null) ? null : v; };
@@ -77,6 +81,7 @@ async function load(code, league, type, from) {
 (function (root) {
   var PRICES = {
     date: '${date}',
+    leagues: [${LEAGUES.map((l) => '\'' + l[0] + '\'').join(', ')}],   // the columns
     exPerDiv: { ${LEAGUES.map((l) => l[0] + ': ' + ex[l[0]]).join(', ')} },
     p: {
 ${lines.filter((l) => l[1]).map((l) => '      ' + q(l[0]) + ': ' + show(l[1])).join(',\n')}

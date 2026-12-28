@@ -1367,3 +1367,87 @@ test('import: a line follows the number it rolled, and a minus sign belongs to i
   assert.deepEqual(item('Maji Talisman', 'Warcries Empower an additional Attack'), [[1, 'roll', 'Warcries Empower an additional Attack']], 'without a tag, the one that rolls');
   assert.deepEqual(item('Siege Crossbow', 'Grenade Skills have +2 Cooldown Uses'), [[1, 'roll', 'Grenade Skills have +2 Cooldown Uses']]);
 });
+
+/* ---------- V17: permanent leagues, and rules checked against Savecraft's reference data ---------- */
+const rare = (mods, extra) => Object.assign({ rarity: 'rare', mods, done: {}, skip: {} }, extra);
+const pasted = (base, lines) => E.importItem(`Item Class: X\nRarity: Rare\nA B\n${base}\n--------\nItem Level: 82\n--------\n${lines.join('\n')}`);
+
+test('V17: Early Access and Standard have their own prices, and an unknown one is never read as free', () => {
+  assert.deepEqual(PRICES.leagues, ['sc', 'hc', 'ea', 'std']);
+  Object.values(PRICES.p).forEach((row) => assert.equal(row.length, 4));
+  assert.ok(E.price('o_whit', 'ea') > 0 && E.price('o_whit', 'ea') !== E.price('o_whit', 'sc'));
+  assert.equal(E.price('divine', 'std'), 1, 'Standard is listed in exalts, kept in divines');
+  assert.equal(E.price('o_whit', 'std'), null, 'nobody trades it there');
+  ['sc', 'hc', 'ea', 'std'].forEach((l) => assert.equal(E.leagueOf(l), l));
+  ['fr', 'roa', undefined, 'constructor'].forEach((l) => assert.equal(E.leagueOf(l), 'sc'));
+  const r = E.matsCost([{ k: 'o_whit' }, { k: 'annul' }], 'std');
+  assert.equal(r.known, false);
+  assert.equal(r.sum, E.price('annul', 'std'));
+  assert.ok(Math.abs(r.guess - (E.price('annul', 'std') + E.price('o_whit', 'sc'))) < 1e-9, 'to compare choices, the current league stands in');
+});
+
+test('V17: in a league with few prices, the fixes are still ranked by what they cost, and the choices say what is missing', () => {
+  const cat = E.catalog('Prismatic Ring', 82);
+  const T = [[tgt(cat, 0, '+# to maximum Life'), tgt(cat, 0, '+# to maximum Mana'), tgt(cat, 0, '#% increased Cold Damage')], []];
+  const st = rare([T[0][0], T[0][1]].map((t, i) => ({ id: 'a' + i, s: 0, mi: t.mi, mark: 'auto' })).concat({ id: 'j', s: 0, mi: null, pseudo: 'junk', mark: 'junk' }));
+  const d = (league) => ({ cls: 'ring', base: 'Prismatic Ring', ilvl: 82, league, targets: T });
+  const step = E.nextStep(d('std'), st);
+  assert.equal(step.kind, 'remove');
+  step.options.filter((o) => o.mats.length).forEach((o) => assert.ok(o.exp > 0, o.key + ' has an average'));
+  assert.ok(step.options.some((o) => !o.known));
+  assert.match(step.note, /no price in this league/);
+  assert.doesNotMatch(E.nextStep(d('sc'), st).note, /no price in this league/);
+  assert.ok(E.choiceCosts(d('std'), st, step).some((x) => x.kind === 'fix' && !x.sure));
+  assert.ok(E.choiceCosts(d('sc'), st, E.nextStep(d('sc'), st)).filter((x) => x.kind === 'fix').every((x) => x.sure));
+});
+
+test('V17: every desecrated mod plans to the end, and lich omens go on weapons, amulets and rings only', () => {
+  const seen = new Set();
+  let n = 0;
+  DATA.bases.forEach((b) => {
+    if (seen.has(b.p)) return;
+    seen.add(b.p);
+    const cat = E.catalog(b.n, 82);
+    cat.sides.forEach((side, s) => side.forEach((F) => F.lich.forEach((m) => {
+      const targets = [[], []];
+      targets[s].push({ f: F.f, mi: m.mi, lv: m.l });
+      const steps = E.plan({ cls: b.c, base: b.n, ilvl: 82, league: 'sc', targets }, FRESH());
+      n += 1;
+      const omen = steps.some((x) => (x.mats || []).some((y) => /^o_(sov|liege|black)$/.test(y.k)));
+      if (/^(belt|quiver|body|helmet|gloves|boots|shield|buckler|focus)$/.test(b.c)) assert.ok(!omen, 'no lich omen on ' + b.c);
+      else if (steps.some((x) => x.kind === 'desec') && F.only === 'lich') assert.ok(omen, 'a lich omen on ' + b.c);
+    })));
+  });
+  assert.ok(n > 500);
+});
+
+test('V17: no orb the item level is too low for', () => {
+  const min = { gtrans: 44, ptrans: 70, gaug: 44, paug: 70, gregal: 35, pregal: 50, gexalt: 35, pexalt: 50 };
+  [10, 34, 36, 45, 49, 60, 69, 70, 82].forEach((ilvl) => ['Rawhide Belt', 'Iron Ring', 'Crude Bow', 'Withered Wand'].forEach((base) => {
+    const cat = E.catalog(base, ilvl), b = cat.base;
+    const targets = cat.sides.map((l) => l.filter((F) => F.rollable).slice(0, 3).map((F) => ({ f: F.f, mi: F.tiers[0].mi, lv: F.tiers[0].l })));
+    const steps = E.plan({ cls: b.c, base, ilvl, league: 'sc', targets }, FRESH());
+    steps.forEach((s) => (s.mats || []).forEach((m) => assert.ok(!(min[m.k] > ilvl), m.n + ' at item level ' + ilvl)));
+    if (ilvl < 35) assert.ok(steps.some((s) => (s.mats || []).some((m) => m.k === 'exalt')), 'a plain Exalted Orb at ' + ilvl);
+    if (ilvl >= 70) assert.ok(steps.some((s) => (s.mats || []).some((m) => m.k === 'ptrans')), 'the best orbs at ' + ilvl);
+  }));
+});
+
+test('V17: an older item: mods patch 1.0 changed are the ones they are now, those it took out are named', () => {
+  const r = pasted('Chiming Staff', ['Gain 58% of Damage as Extra Cold Damage', '149% increased Cold Damage', '40% increased Cast Speed (crafted)']);
+  assert.equal(r.mods.length, 2);
+  assert.deepEqual(r.skipped, ['149% increased Cold Damage']);
+  assert.deepEqual(r.retired, ['149% increased Cold Damage']);
+  const w = pasted('Attuned Wand', ['59% increased Spell Damage']);
+  assert.equal(w.mods.length + w.retired.length, 1);
+  // the same line has other tiers on a two-handed weapon
+  [['Attuned Wand', 'T2'], ['Chiming Staff', 'T6']].forEach(([base, tier]) => {
+    const m = pasted(base, ['98% increased Spell Damage']).mods[0], cat = E.catalog(base, 82);
+    assert.equal(m.was, '98% increased Spell Damage');
+    assert.equal('T' + cat.byFam.get(DATA.mods[m.mi][1]).tiers.find((x) => x.mi === m.mi).tier, tier, base);
+  });
+  const two = pasted('Absent Amulet', ['-1 Prefix Modifier allowed (implicit)', '7% increased maximum Runic Ward (crafted) (fractured)', '+50 to Spirit']);
+  assert.equal(two.mods.length, 2);
+  assert.deepEqual([two.mods[0].crafted, two.mods[0].fract, two.mods[1].crafted], [true, true, false]);
+  assert.deepEqual(pasted('Attuned Wand', ['Requires: Level 80', 'Physical Damage: 10-20', 'A line of flavour']).skipped, []);
+});

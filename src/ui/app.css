@@ -177,6 +177,11 @@ svg.ico{width:1.25em;height:1.25em;flex:none;stroke-width:2.6;vertical-align:-.2
 .league-lbl{font-weight:700;font-size:.76rem;line-height:1.263;letter-spacing:.07em;text-transform:uppercase;color:var(--muted)}
 .league button{white-space:nowrap}
 .league .lg-s{display:none}
+/* The permanent leagues sit left of the current one's, so those two keep their place; short names where it's tight. */
+/* Four leagues in the header: short names and no label where the full ones would push the tabs (a step badge and a scrollbar included) */
+@media (min-width:1321px) and (max-width:1385px){.bar .brand{flex:none}.bar .brand-sub{flex:0 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis}}
+@media (min-width:1321px) and (max-width:1519px){.bar .league-lbl{display:none}}
+@media (min-width:1321px) and (max-width:1484px){.bar .league-old .lg-l{display:none}.bar .league-old .lg-s{display:inline}}
 .league-row{display:none;align-items:center;justify-content:flex-end;gap:.6rem;margin:0 0 1rem}
 .saved-btn .ico{color:var(--hit)}
 .saved-btn .lbl{display:inline-grid;justify-items:center}
@@ -401,6 +406,7 @@ main{max-width:96rem;margin:0 auto;padding-inline:clamp(16px,2.5vw,32px);padding
 .imp-mods li{display:flex;justify-content:space-between;gap:.8rem;padding:.25rem .5rem;border:1px solid var(--line);border-radius:var(--r-2);background:var(--surface-2)}
 .imp-tier{font-family:var(--font-mono);font-size:.78rem;color:var(--brass);white-space:nowrap}
 .imp-x{font-family:var(--font-mono);font-size:.72rem;color:var(--junk);margin-left:.4rem}
+.imp-was{display:block;color:var(--muted);font-size:.8rem}
 .imp-err{color:var(--junk)}
 .imp-note{color:var(--muted);font-size:.86rem}
 .imp-skip{font-family:var(--font-mono);font-size:.8rem;color:var(--fg)}
