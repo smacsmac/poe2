@@ -2049,7 +2049,8 @@
     var design = designOf(c);
     var mods = E.suggest(design, rar, c.st.skip);
     if (!mods && rar === 'magic' && E.limits(design).tree.length) { toast('The Genesis Tree’s mods come on a finished ' + CLS[c.cls].n.toLowerCase() + ', not a magic one. Choose Rare, then Suggest.', 6000); return; }
-    if (!mods) { toast('Nothing to suggest yet. Add your targets on the Design screen first.'); return; }
+    if (!mods && !targetCount(c)) { toast('Nothing to suggest yet. Add your targets on the Design screen first.'); return; }
+    if (!mods || !mods.length) { toast('Nothing to look for on a ' + rar + ' one: the steps add these targets themselves.'); return; }
     manualEdit(c, function () { c.st.mods = mods; c.su = (c.su | 0) | 3; c.bu = true; }, 'Suggest');
     var parts = mods.map(function (m) {
       return m.pseudo ? 'any ' + SIDE[m.s] + ' (junk for the crafted mod to delete)' : E.famName(famOf(m.mi)) + (m.crafted ? ' (from an essence)' : '');
@@ -3375,8 +3376,10 @@
       case 'pk-fam':
         if (a.getAttribute('aria-disabled') === 'true') break;
         (function (f) {
+          var top = E.tierOptions(catOf(c), f)[0];
+          if (!top) { renderPickList(); return; }   // the item level changed behind the picker
           if (app.pk.mode === 'design' && !e.target.closest('.fam-b')) {
-            finishPick(E.tierOptions(catOf(c), f)[0].mi, E.tierOptions(catOf(c), f)[0].kind);
+            finishPick(top.mi, top.kind);
           } else { app.pk.open = app.pk.open === f ? null : f; renderPickList(); }
         })(+a.getAttribute('data-f'));
         break;

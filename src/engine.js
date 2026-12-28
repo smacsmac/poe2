@@ -176,7 +176,7 @@
       });
       caps = caps.map(function (c) { return Math.max(0, c); });
       // jewel mods all have mod level 1, so a Greater or Perfect orb does nothing a plain one doesn't
-      var flat = sides[0].concat(sides[1]).every(function (F) { return F.tiers.every(function (t) { return t.l <= 1; }); });
+      var flat = DATA.pools[b.p].every(function (mi) { return MODS[mi].l <= 1; });   // jewels
       var cat = { base: b, cls: cls, ilvl: ilvl, orbLv: flat ? 0 : ilvl, flat: flat, magic: !!CLASS[cls].mg, sides: sides, byFam: byFam, caps: caps, kind: kind, routes: new Map() };
       catCache[key] = cat;
       return cat;
@@ -543,6 +543,12 @@
       if (rune && !on[rune]) { on = Object.assign({}, on); on[rune] = true; }
       return hitShare(weights(cat, [FAMS[t.f].s], orb('exalt', 1, cat.orbLv).floor, A.present, on), [t]);
     }
+    /* The families on the item once these mods have left it: a rerolled mod can come back as a better tier of itself. */
+    function without(A, mods) {
+      var left = new Set(A.present);
+      mods.forEach(function (m) { if (m.mi !== null && m.mi !== undefined) left.delete(MODS[m.mi].f); });
+      return left;
+    }
     /* Can an Exalted, Regal or Chaos Orb land it now? A rune's mods roll once the rune is socketed. */
     function rolls(cat, A, t) { var m = methods(cat, t); return m.slam || !!(m.rune && A.on[m.rune]); }
     /* Hardest target first. Ties go to the higher mod level, then the family, so the order of the design's boxes
@@ -648,6 +654,11 @@
 
     function boneFor(cls) { return CLASS[cls].bone; }
 
+    /* The targets a random orb could leave on the item: not the crafted-only ones, nor one already there at a lower tier. */
+    function landable(cat, A, list, removed) {
+      var on = removed ? without(A, removed) : A.present;
+      return list.filter(function (t) { return rolls(cat, A, t) && !on.has(t.f); });
+    }
     function makeOutcomesAdd(s, aims, others, removeId) {
       var all = aims.concat((others || []).filter(function (t) { return aims.indexOf(t) < 0; }));
       var outs = all.map(function (t) {
@@ -955,7 +966,7 @@
               mats: [{ k: ga.k, n: ga.n }],
               odds: { p: pg, what: 'to hit ' + (aims.length > 1 ? 'one of them' : tName(aims[0])) },
               note: 'If it misses, a new base is cheaper than fixing this one.',
-              outcomes: makeOutcomesAdd(s2, aims, S2.unfilled),
+              outcomes: makeOutcomesAdd(s2, aims, landable(cat, A, S2.unfilled)),
               project: { type: 'add', mods: [targetMod(best)] }
             };
           }
@@ -979,14 +990,16 @@
           project: { type: 'rare', mods: [em] }
         };
       }
+      // the sides a third mod can go on: a base with one suffix (or prefix) in all already has it
+      var rareCaps = capsNow(cat, Object.assign({}, st, { rarity: 'rare' }));
+      var roomR = [0, 1].filter(function (s) { return st.mods.filter(function (m) { return m.s === s; }).length < rareCaps[s]; });
       var aimsR = [];
-      [0, 1].forEach(function (s) { A.sides[s].unfilled.forEach(function (t) { if (rolls(cat, A, t) && !(cp && cp.t === t)) aimsR.push(t); }); });
+      roomR.forEach(function (s) { A.sides[s].unfilled.forEach(function (t) { if (rolls(cat, A, t) && !(cp && cp.t === t)) aimsR.push(t); }); });
       var rg = orb('regal', aimsR.length ? 2 : 0, cat.orbLv);
-      var Wr = weights(cat, [0, 1], rg.floor, A.present, A.on);
+      var Wr = weights(cat, roomR, rg.floor, A.present, A.on);
       var pr = hitShare(Wr, aimsR);
       var outs = aimsR.map(function (t) { return { label: 'Got ' + tName(t), o: { type: 'rare', mods: [targetMod(t)] } }; });
-      outs.push({ label: 'Something else (prefix)', pick: { s: 0, mark: 'auto', rare: true } });
-      outs.push({ label: 'Something else (suffix)', pick: { s: 1, mark: 'auto', rare: true } });
+      roomR.forEach(function (s) { outs.push({ label: 'Something else (' + SIDE[s] + ')', pick: { s: s, mark: 'auto', rare: true } }); });
       /* Happy path: the Regal lands the likeliest target, kept off the side that holds the sacrifice. */
       var projAims = needsSacrifice ? aimsR.filter(function (t) { return FAMS[t.f].s !== xSide; }) : aimsR;
       var bestR = projAims.slice().sort(byLikely(Wr))[0];
@@ -1052,10 +1065,14 @@
       if (cp && (cp.via === 'alloy' || cp.via === 'essLate')) {
         var yc = FAMS[cp.t.f].s, of = cp.src.of || 1;
         var made = function () { var m = { id: newId(), s: yc, mi: cp.src.mi, mark: 'auto', crafted: true }; if (cp.src.fract) m.fract = true; return m; };
+        /* An item never holds two of one mod: with a lower tier of this one on it, that's the mod the deletion has to
+           take. Certain when it's alone on its side; otherwise it goes first. */
+        var lower = A.sides[yc].low.filter(function (m) { return MODS[m.mi].f === cp.t.f && !m.fract; });
+        if (lower.length && A.sides[yc].removable.length > 1) return removalStep(design, st, A, cat, yc, warn);
         var cands = [];
         [0, 1].forEach(function (X) {
           var S = A.sides[X];
-          if (!S.junkRem.length) return;
+          if (!S.junkRem.length || (lower.length && X !== yc)) return;
           var roomAfter = A.sides[yc].open + (X === yc ? 1 : 0);
           if (roomAfter < 1) return;
           cands.push({ X: X, p: S.junkRem.length / S.removable.length });
@@ -1125,6 +1142,9 @@
       });
       if (blocked) return removalStep(design, st, A, cat, blocked.s, warn);
       // ... and junk that can't be removed: a Forgemark, a Bloodmark or an essence that missed
+      var twin = [0, 1].map(function (s) { return live(A.sides[s]).filter(function (t) { return A.sides[s].low.some(function (m) { return m.fract && MODS[m.mi].f === t.f; }); }); });
+      twin = twin[0].concat(twin[1]);
+      if (twin.length) return lostStep(A, twin, tName(twin[0]) + ' is locked at a lower tier', 'The ' + tName(twin[0]) + ' on the item is Fractured, so it can’t be removed or changed, and an item never holds two of one modifier. Press Keep on it if that tier will do.', cat.flat ? 'Start a new jewel' : null, warn);
       var locked = [0, 1].find(function (s) { return live(A.sides[s]).length > A.sides[s].open && A.sides[s].junk.some(function (m) { return m.fract; }); });
       if (locked !== undefined) return lostStep(A, live(A.sides[locked]).slice().sort(byHardness(cat, A)), 'No room left on the ' + SIDE[locked] + ' side',
         listAnd(live(A.sides[locked]).map(tName)) + (live(A.sides[locked]).length > 1 ? ' still need' : ' still needs') + ' a slot, and a Fractured ' + SIDE[locked] + ' you don’t want takes one. Fractured modifiers can’t be removed or changed.', cat.flat ? 'Start a new jewel' : null, warn);
@@ -1170,7 +1190,7 @@
           mats: [omenEx(Z.s), { k: ex.k, n: ex.n }].concat(two ? [{ k: 'o_gr_ex', n: 'Omen of Greater Exaltation', opt: true }] : []).concat(fav ? [{ k: 'o_cat_ex', n: 'Omen of Catalysing Exaltation', opt: true }, { k: fav.c.k, n: fav.c.n, opt: true }] : []),
           odds: { p: Z.p, what: 'to hit ' + (Z.aims.length > 1 ? 'one of them' : tName(Z.aims[0])), alt: exP.grade === 2 && pp > Z.p * 1.15 ? { label: exP.n, p: pp } : null },
           floor: ex.floor, note: missNote, warn: warn,
-          outcomes: makeOutcomesAdd(Z.s, Z.aims, A.sides[Z.s].unfilled),
+          outcomes: makeOutcomesAdd(Z.s, Z.aims, landable(cat, A, A.sides[Z.s].unfilled)),
           project: { type: 'add', mods: [targetMod(best)] }
         };
       }
@@ -1329,7 +1349,7 @@
       var note = (jewel ? 'The Preserved Cranium is the one bone for jewels.' : pick === anc ? 'An Ancient bone only offers mod level 40+, so the right tier shows up more often (' + oddsLabel(anc.p6) + ' vs ' + oddsLabel(pres.p6) + ' with a Preserved one).'
         : 'A Preserved bone is the better deal here' + (anc.p6 > pres.p6 && cat.ilvl >= 40 ? ' (an Ancient one: ' + oddsLabel(anc.p6) + ', but it costs far more)' : '') + '.') +
         ' If nothing fits, pick the least bad option. Omen of Light with an Orb of Annulment removes only the desecrated mod so you can try again.';
-      var others = A.sides[ds].unfilled.filter(function (t) { return t !== dp.t; });
+      var others = A.sides[ds].unfilled.filter(function (t) { return t !== dp.t && methods(cat, t).desec && !A.present.has(t.f); });
       var outs = [{ label: 'Picked ' + tName(dp.t), o: { type: 'add', mods: [dm] }, aim: true }];
       others.forEach(function (t) { outs.push({ label: 'Picked ' + tName(t), o: { type: 'add', mods: [{ id: newId(), s: ds, mi: t.mi, mark: 'auto', desec: true }] } }); });
       outs.push({ label: 'Picked something else', pick: { s: ds, mark: 'auto', desec: true } });
@@ -1440,26 +1460,29 @@
         var lowSide = real.filter(function (m) { return m.s === s; }).sort(function (a, b) { return lvl(a) - lvl(b); })[0];
         var other = A.sides[1 - s];
         var addSides = other.openNow > 0 ? [0, 1] : [s];
-        var Wc = weights(cat, addSides, 0, A.present, A.on);
-        var pc = hitShare(Wc, aims);
+        var oddsWithout = function (m) { return hitShare(weights(cat, addSides, 0, m ? without(A, [m]) : A.present, A.on), aims); };
         var where = addSides.length > 1 ? 'a random mod (prefix or suffix)' : 'a random ' + SIDE[s];
         var proj = function (id) { return best ? { type: 'craft', remove: id, mods: [targetMod(best)] } : { type: 'remove', id: id }; };
         var tie = function (m) { return real.filter(function (x) { return x !== m && lvl(x) === lvl(m); }).length > 0; };
+        var pc = 0;
         if (lowAll && lowAll.s === s && isJunk(lowAll) && !tie(lowAll)) {
+          pc = oddsWithout(lowAll);
           options.push({ key: 'whittle', label: 'Omen of Whittling + Chaos Orb', mats: [{ k: 'o_whit', n: 'Omen of Whittling' }, { k: 'chaos', n: 'Chaos Orb' }], p: 1, swap: true, pAdd: pc,
             text: modLabel(lowAll) + ' has the lowest item level on the item, so Whittling removes it for certain. The Chaos Orb then adds ' + where + ' in its place (' + oddsLabel(pc) + ' to hit a target), so the slot is rerolled rather than freed.',
-            outcomes: makeOutcomesAdd(s, aims, S.unfilled, lowAll.id), project: proj(lowAll.id) });
+            outcomes: makeOutcomesAdd(s, aims, landable(cat, A, S.unfilled, [lowAll]), lowAll.id), project: proj(lowAll.id) });
         } else if (lowSide && isJunk(lowSide) && !tie(lowSide)) {
+          pc = oddsWithout(lowSide);
           options.push({ key: 'whittleE', label: 'Whittling + ' + omenEr(s).n + ' + Chaos Orb', mats: [{ k: 'o_whit', n: 'Omen of Whittling' }, omenEr(s), { k: 'chaos', n: 'Chaos Orb' }], p: 1, swap: true, pAdd: pc,
             text: modLabel(lowSide) + ' is the lowest-level ' + SIDE[s] + '. Erasure keeps the Chaos Orb on the ' + SIDE[s] + ' side and Whittling takes the lowest level there, so it goes for certain. The Chaos Orb adds ' + where + ' in its place (' + oddsLabel(pc) + ' to hit a target).',
-            outcomes: makeOutcomesAdd(s, aims, S.unfilled, lowSide.id), project: proj(lowSide.id) });
+            outcomes: makeOutcomesAdd(s, aims, landable(cat, A, S.unfilled, [lowSide]), lowSide.id), project: proj(lowSide.id) });
         }
       }
       /* A Forgemark in place of each junk mod here, then one reforge: the player picks what goes, but what lands is
          Fractured, so an item gets one go at it. */
       if (!A.fract && S.junkRem.length && aims.length) {
         var marks = S.junkRem.slice(), fms = forgemarks(cat), fm = fms[0], hi = fms[fms.length - 1];
-        var hitAny = function (floor) { return 1 - Math.pow(1 - hitShare(weights(cat, [s], floor, A.present, A.on), aims), marks.length); };
+        var left = without(A, marks);
+        var hitAny = function (floor) { return 1 - Math.pow(1 - hitShare(weights(cat, [s], floor, left, A.on), aims), marks.length); };
         var pf = hitAny(fm.floor), ph = hitAny(hi.floor), one = marks.length === 1;
         var ids = marks.map(function (m) { return m.id; });
         var dud = function () { return { id: newId(), s: s, mi: null, pseudo: 'junk', mark: 'junk', fract: true }; };

@@ -614,20 +614,19 @@ test('removal notes no longer quote the old flat averages', () => {
   notes.forEach((t) => assert.ok(t && !/\d+(\.\d+)? div/.test(t), t));
 });
 
-test('cost: a loop the steps can never leave is capped, and so are the choices that lead back into it', () => {
+test('a target locked at a lower tier: nothing can add it, so the steps say so instead of looping', () => {
   const { cat, design } = glovesDesign();
   const d = Object.assign({}, design, { runeforge: false, targets: [[design.targets[0][0], design.targets[0][1]], [tgt(cat, 1, '+#% to Cold Resistance', 'T2')]] });
   const st = { rarity: 'rare', mods: [mod(cat, 0, '+# to maximum Life', 'T1'), mod(cat, 0, '+# to maximum Mana', 'T2'), mod(cat, 1, '+#% to Cold Resistance', 'T6', { fract: true })], done: {}, skip: {} };
   const step = E.nextStep(d, st);
-  assert.equal(step.kind, 'desec');
-  assert.equal(step.odds.p, 0, 'the fractured lower tier blocks the desecration');
+  assert.equal(step.kind, 'lost');
+  assert.match(step.title, /Cold Resistance is locked at a lower tier/);
   const cp = E.costPlan(d, st);
-  assert.ok(cp.capped && cp.loop && cp.avg === null);
-  const miss = E.apply(st, { type: 'add', mods: [Object.assign(junk(1), { desec: true })] });
-  const cc = E.choiceCosts(d, miss, E.nextStep(d, miss));
-  const by = Object.fromEntries(cc.map((c) => [c.key, c]));
-  assert.equal(by.light.finish, Infinity, 'it leads back to the same desecration');
+  assert.ok(cp && !cp.loop);
+  const by = Object.fromEntries(E.choiceCosts(d, st, step).map((c) => [c.key, c]));
   assert.ok(isFinite(by.settle.finish) && isFinite(by.restart.finish));
+  // kept as it is, it stands in for the target
+  assert.notEqual(E.nextStep(d, Object.assign({}, st, { mods: st.mods.map((m) => m.fract ? Object.assign({}, m, { mark: 'keep', for: d.targets[1][0].f }) : m) })).kind, 'lost');
 });
 
 test('cost: a step that waits for your call isn’t priced as if it were done', () => {
@@ -684,17 +683,12 @@ test('spend: an entry without a title isn’t priced (and doesn’t throw)', () 
   assert.equal(E.deriveSpend(design, { o: 'Done', st: fresh(), ps: fresh() }), null);
 });
 
-test('cost: a new base that often drops a target says so, and the loop is named on the choices', () => {
+test('cost: a new base that often drops a target says so', () => {
   const { cat, design } = glovesDesign();
   const st = { rarity: 'rare', mods: [mod(cat, 0, '+# to maximum Life', 'T1'), mod(cat, 0, '+# to maximum Mana', 'T1'), mod(cat, 0, '#% increased Runic Ward', 'Alloy', { crafted: true }), junk(1)], done: {}, skip: {} };
   const by = Object.fromEntries(E.choiceCosts(design, st, E.nextStep(design, st)).map((c) => [c.key, c]));
   assert.ok(by.restart.lose > 0.3 && by.restart.loseName === 'Maximum Mana', 'a fresh base often ends without Maximum Mana');
   assert.ok(by.annul.lose < 0.05, 'fixing this item keeps every target');
-  const d = Object.assign({}, design, { runeforge: false, targets: [[design.targets[0][0], design.targets[0][1]], [tgt(cat, 1, '+#% to Cold Resistance', 'T2')]] });
-  const st2 = { rarity: 'rare', mods: [mod(cat, 0, '+# to maximum Life', 'T1'), mod(cat, 0, '+# to maximum Mana', 'T2'), mod(cat, 1, '+#% to Cold Resistance', 'T6', { fract: true }), Object.assign(junk(1), { desec: true })], done: {}, skip: {} };
-  const cc = E.choiceCosts(d, st2, E.nextStep(d, st2));
-  assert.ok(cc.find((c) => c.key === 'light').loop, 'Omen of Light leads back into the loop');
-  assert.ok(!cc.find((c) => c.key === 'restart').loop);
 });
 
 test('cost: a chain past half its limit answers the average and the choices for one item from cache, render after render', () => {
@@ -1595,4 +1589,55 @@ test('V18: the names of mods read as whole phrases, and two different lines neve
       for (const f of cat.sides[s]) { const had = seen.get(f.name); assert.ok(!had || had === f.t, `${b.n}: "${f.name}" is ${had} and ${f.t}`); seen.set(f.name, f.t); }
     }
   }
+});
+
+test('V18: whole crafts on random designs: every state is one the game allows, and every odds and text holds up', () => {
+  let x = 20261228;
+  const rnd = () => { x = (x + 0x6D2B79F5) | 0; let t = Math.imul(x ^ (x >>> 15), 1 | x); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
+  const pick = (a) => a[Math.floor(rnd() * a.length)];
+  for (let k = 0; k < 400; k++) {
+    const cls = pick(DATA.classes).id, b = pick(DATA.bases.filter((q) => q.c === cls)), ilvl = rnd() < 0.7 ? 82 : pick([1, 36, 55, 65, 75]), cat = E.catalog(b.n, ilvl);
+    const d = { cls, base: b.n, ilvl, league: pick(['sc', 'hc', 'ea', 'std']), runeforge: rnd() < 0.3, astrid: rnd() < 0.3, serle: rnd() < 0.3, targets: [[], []] };
+    const caps = E.capsOf(d);
+    [0, 1].forEach((s) => {
+      const fams = cat.sides[s].slice();
+      for (let i = 0, c = Math.floor(rnd() * (caps[s] + 1)); i < c; i++) { const F = fams.splice(Math.floor(rnd() * fams.length), 1)[0]; if (!F) break; const o = pick(E.tierOptions(cat, F.f).slice(0, 4)); d.targets[s].push({ f: F.f, mi: o.mi, lv: o.l }); }
+    });
+    if (!d.targets.flat().length) continue;
+    let st = blank();
+    for (let i = 0; i < 40; i++) {
+      const s = E.nextStep(d, st), at = `${b.n} ilvl ${ilvl}: ${s.title}`;
+      if (s.odds) assert.ok(s.odds.p > 0 && s.odds.p <= 1 + 1e-9, at + ' has odds ' + s.odds.p);
+      assert.doesNotMatch([s.title, s.how, s.note].concat(s.warn || [], (s.options || []).flatMap((o) => [o.label, o.text])).join(' '), /NaN|undefined|\bnull\b|Infinity|\(\)|, ,/, at);
+      if (s.kind === 'done') break;
+      const opt = s.options && s.options.find((o) => o.key === s.recommended);
+      const o = pick(((opt && opt.outcomes) || s.outcomes || []).filter((q) => q.o || q.pick));
+      if (!o) break;
+      let act = o.o;
+      if (o.pick) {
+        const on = new Set(st.mods.filter((m) => m.mi !== null && m.id !== o.pick.remove).map((m) => E.MODS[m.mi].f));
+        const F = pick(cat.sides[o.pick.s].filter((f) => (o.pick.only ? f[o.pick.only] : f.tiers).length && !on.has(f.f)));
+        if (!F) break;
+        const m = { id: E.newId(), s: o.pick.s, mi: pick(o.pick.only ? F[o.pick.only] : F.tiers).mi, mark: o.pick.mark || 'auto' };
+        if (o.pick.desec) m.desec = true;
+        if (o.pick.fract) m.fract = true;
+        act = o.pick.remove ? { type: 'craft', remove: o.pick.remove, mods: [m] } : { type: o.pick.rare ? 'rare' : 'add', mods: [m] };
+      }
+      st = E.apply(st, act);
+      const lim = st.rarity === 'magic' ? [1, 1] : E.slotsFor(d, st), real = st.mods.filter((m) => m.mi !== null && m.mi !== undefined).map((m) => E.MODS[m.mi].f);
+      [0, 1].forEach((q) => assert.ok(st.mods.filter((m) => m.s === q).length <= lim[q], at + ': too many mods'));
+      assert.equal(new Set(real).size, real.length, at + ': the same mod twice');
+      assert.ok(st.mods.filter((m) => m.desec).length <= 1 && st.mods.filter((m) => m.crafted).length <= (d.astrid ? 2 : 1), at + ': one desecrated, one crafted');
+    }
+  }
+});
+
+test('V18: a base with one suffix in all: the Regal can only add a prefix once it has it', () => {
+  const b = DATA.bases.find((q) => E.catalog(q.n, 82).caps.join() === '5,1' && q.c === 'amulet');
+  assert.ok(b, 'a 5/1 amulet');
+  const cat = E.catalog(b.n, 82), life = tgt(cat, 0, '+# to maximum Life'), fire = tgt(cat, 1, '+#% to Fire Resistance');
+  const d = { cls: 'amulet', base: b.n, ilvl: 82, league: 'sc', targets: [[life], [fire]] };
+  const regal = E.nextStep(d, { rarity: 'magic', mods: [{ id: 'a', s: 1, mi: fire.mi, mark: 'auto' }, junk(0)].slice(0, 1), done: { aug: true }, skip: {} });
+  const steps = [regal].concat(E.plan(d, { rarity: 'magic', mods: [{ id: 'a', s: 1, mi: fire.mi, mark: 'auto' }], done: {}, skip: {} }));
+  for (const s of steps.filter((q) => q.kind === 'regal')) assert.ok(!s.outcomes.some((o) => o.pick && o.pick.s === 1), 'no second suffix');
 });
