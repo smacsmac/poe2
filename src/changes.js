@@ -2,6 +2,12 @@
    Newest first. A feature built over several versions is one line with a range (v: [from, to]).
    **Bold** marks a button or tab's name as the app shows it. Add a line for every version published to main. */
 window.CHANGES = [
+  { v: [18, 18], t: 'New slots: **Jewel**, **Flask** and **Charm**, at the end of the slot list, with Liquid Emotions, baubles and the rest of what goes into them.' },
+  { v: [18, 18], t: 'A fourth suffix: tick **Use Serle’s Triumph** on the Design screen and the steps socket the rune before the last suffix goes on.' },
+  { v: [18, 18], t: '**Search on trade** opens the game’s trade site with the base you need filled in. **Look for one already made** on the Design screen searches for the finished item.' },
+  { v: [18, 18], t: '**My crafts** can go into a file and come back, as a backup or to give to a friend: **Save all to a file** and **Load a file**, at the end of the list.' },
+  { v: [18, 18], t: 'The Forge knows catalysts for rings, amulets and jewels, and says when a new base is cheaper than fixing the one you have.' },
+  { v: [18, 18], t: 'Clearer names for many mods (“% Armour” next to “Armour”), prices that say how old they are, and fixes for bases with an odd number of slots and for a mod you already have at a lower tier.' },
   { v: [17, 17], t: 'Prices from **Early Access**, where your characters from before 1.0 are, and from **Standard**: two more buttons next to the league switch.' },
   { v: [17, 17], t: '**Import** reads older items better: mods that patch 1.0 changed show what they are now, and those it took out are listed.' },
   { v: [17, 17], t: 'Checked against the game’s rules: the steps pick orbs that work at your item level, use lich omens only where they can, and no longer stop on some maces.' },

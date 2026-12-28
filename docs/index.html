@@ -1,5 +1,5 @@
 <!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><style>:root{color-scheme:light;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}body{margin:0;padding:0;font:14px -apple-system,BlinkMacSystemFont,sans-serif}img{max-width:100%}[hidden]:not([hidden=until-found i]){display:none!important}</style></head><body><title>PoE2 Crafting Playbook</title>
-<meta name="claude:search" content="A crafting planner for Path of Exile 2. Pick a slot, a base and the mods you want, and it lays out the crafting steps with materials, prices and odds, then re-plans as you record what happened. It also has ready-made crafts to sell, a reference of crafting materials and rules, and the game’s story in short. Dark, gold-trimmed item card in the style of the game. Also called: PoE2 crafting guide, craft simulator, crafting calculator.">
+<meta name="claude:search" content="A crafting planner for Path of Exile 2. Pick a slot (armour, weapons, jewellery, jewels, flasks, charms), a base and the mods you want, and it lays out the crafting steps with materials, prices and odds, then re-plans as you record what happened. It also opens trade searches, has ready-made crafts to sell, a reference of crafting materials and rules, and the game’s story in short. Dark, gold-trimmed item card in the style of the game. Also called: PoE2 crafting guide, craft simulator, crafting calculator.">
 <meta name="description" content="Design a Path of Exile 2 item, get a step-by-step crafting plan that re-plans as you go, and look up every crafting material.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -1209,7 +1209,7 @@ main{max-width:96rem;margin:0 auto;padding-inline:clamp(16px,2.5vw,32px);padding
         <span class="brand-mark" aria-hidden="true"></span>
         <span class="brand-name">Crafting Playbook</span>
       </a>
-      <button type="button" class="brand-v" data-act="news-open" aria-haspopup="dialog" aria-label="Version V17: what’s new" title="What each version added">V17<i class="bv-dot" aria-hidden="true" hidden></i></button>
+      <button type="button" class="brand-v" data-act="news-open" aria-haspopup="dialog" aria-label="Version V18: what’s new" title="What each version added">V18<i class="bv-dot" aria-hidden="true" hidden></i></button>
       <span class="brand-sub">PoE2 · 1.0.1</span>
     </div>
     <nav class="tabs" aria-label="Screens">
@@ -2377,6 +2377,12 @@ main{max-width:96rem;margin:0 auto;padding-inline:clamp(16px,2.5vw,32px);padding
    Newest first. A feature built over several versions is one line with a range (v: [from, to]).
    **Bold** marks a button or tab's name as the app shows it. Add a line for every version published to main. */
 window.CHANGES = [
+  { v: [18, 18], t: 'New slots: **Jewel**, **Flask** and **Charm**, at the end of the slot list, with Liquid Emotions, baubles and the rest of what goes into them.' },
+  { v: [18, 18], t: 'A fourth suffix: tick **Use Serle’s Triumph** on the Design screen and the steps socket the rune before the last suffix goes on.' },
+  { v: [18, 18], t: '**Search on trade** opens the game’s trade site with the base you need filled in. **Look for one already made** on the Design screen searches for the finished item.' },
+  { v: [18, 18], t: '**My crafts** can go into a file and come back, as a backup or to give to a friend: **Save all to a file** and **Load a file**, at the end of the list.' },
+  { v: [18, 18], t: 'The Forge knows catalysts for rings, amulets and jewels, and says when a new base is cheaper than fixing the one you have.' },
+  { v: [18, 18], t: 'Clearer names for many mods (“% Armour” next to “Armour”), prices that say how old they are, and fixes for bases with an odd number of slots and for a mod you already have at a lower tier.' },
   { v: [17, 17], t: 'Prices from **Early Access**, where your characters from before 1.0 are, and from **Standard**: two more buttons next to the league switch.' },
   { v: [17, 17], t: '**Import** reads older items better: mods that patch 1.0 changed show what they are now, and those it took out are listed.' },
   { v: [17, 17], t: 'Checked against the game’s rules: the steps pick orbs that work at your item level, use lich omens only where they can, and no longer stop on some maces.' },
@@ -7578,7 +7584,7 @@ window.CHANGES = [
     var cat = catOf(c), b = cat.base, design = designOf(c);
     var skip = (c.st && c.st.skip) || {};
     var L = [];
-    L.push('Path of Exile 2 crafting, patch 1.0.1. This is a craft I’m working on, copied from the crafting planner app I use (PoE2 Crafting Playbook V17). Prices are from the ' + LG_NAME[app.league] + ' league, in divines (div) and exalts (ex).');
+    L.push('Path of Exile 2 crafting, patch 1.0.1. This is a craft I’m working on, copied from the crafting planner app I use (PoE2 Crafting Playbook V18). Prices are from the ' + LG_NAME[app.league] + ' league, in divines (div) and exalts (ex).');
     L.push('How to read it: T1 is a mod’s best tier. Crafted mods come from an essence or an alloy, one per item (two with the rune Astrid’s Creativity socketed). Desecrated mods come from a desecration at the Well of Souls, one per item. Fractured mods (from a Fracturing Orb, a Forgemark or a Bloodmark at the Reforging Bench) can’t be removed or changed. The app’s odds count every eligible tier as equally likely, so they’re rough.');
     L.push('', 'THE ITEM');
     L.push(c.base + ' (' + CLS[c.cls].n + (b.sub ? ', ' + b.sub : '') + ')' + lvTxt(flat(c) ? '' : c.ilvl, ', ') + '.');
@@ -8084,7 +8090,7 @@ window.CHANGES = [
      The version a viewer last read is kept (LS_SEEN); a dot on the version says there's something newer, and the box
      tags those lines New. */
   var LS_SEEN = 'poe2-crafting-playbook-seen';
-  var APP_V = parseInt('V17'.slice(1), 10) || 0;
+  var APP_V = parseInt('V18'.slice(1), 10) || 0;
   var CHANGES = (window.CHANGES || []).filter(function (x) { return x && Array.isArray(x.v) && typeof x.t === 'string'; })
     .sort(function (a, b) { return (b.v[1] - a.v[1]) || (b.v[0] - a.v[0]); });
   var newsRet = null;

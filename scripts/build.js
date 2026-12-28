@@ -17,7 +17,7 @@ const withVersion = (t) => t.replace(/\{\{APP_VERSION\}\}/g, VERSION).replace(/\
 const page = [
   '<title>PoE2 Crafting Playbook</title>',
   // what claude.ai's search reads about the page
-  '<meta name="claude:search" content="A crafting planner for Path of Exile 2. Pick a slot, a base and the mods you want, and it lays out the crafting steps with materials, prices and odds, then re-plans as you record what happened. It also has ready-made crafts to sell, a reference of crafting materials and rules, and the game’s story in short. Dark, gold-trimmed item card in the style of the game. Also called: PoE2 crafting guide, craft simulator, crafting calculator.">',
+  '<meta name="claude:search" content="A crafting planner for Path of Exile 2. Pick a slot (armour, weapons, jewellery, jewels, flasks, charms), a base and the mods you want, and it lays out the crafting steps with materials, prices and odds, then re-plans as you record what happened. It also opens trade searches, has ready-made crafts to sell, a reference of crafting materials and rules, and the game’s story in short. Dark, gold-trimmed item card in the style of the game. Also called: PoE2 crafting guide, craft simulator, crafting calculator.">',
   '<meta name="description" content="Design a Path of Exile 2 item, get a step-by-step crafting plan that re-plans as you go, and look up every crafting material.">',
   '<link rel="preconnect" href="https://fonts.googleapis.com">',
   '<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>',
