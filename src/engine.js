@@ -588,10 +588,10 @@
     function treeStep(design, A, cat, grown) {
       var it = CLASS[cat.cls].n.toLowerCase(), T = TREE[cat.cls], ilvl = needIlvl(design, cat), many = grown.length > 1;
       var kinds = ['Caster', 'Minion'].map(function (k) { return { k: k, n: grown.filter(function (t) { return treeKind(cat, t) === k; }).length }; }).filter(function (x) { return x.n; });
-      var nodes = kinds.map(function (x) { return x.n > 1 ? T[x.k][2] + ' (always two ' + x.k + ' mods)' : T[x.k][1] + ' (always ' + an(x.k) + ' mod)'; });
+      var nodes = kinds.map(function (x) { return x.n > 1 ? T[x.k][2] + ' (always two ' + x.k.toLowerCase() + ' mods)' : T[x.k][1] + ' (always ' + an(x.k.toLowerCase()) + ' mod)'; });
       var names = grown.map(function (t) { return tName(t) + ' (' + labelTier(cat, t) + '+)'; });
       var mods = grown.map(targetMod);
-      var luck = kinds.filter(function (x) { return x.n > 2; }).map(function (x) { return 'The tree guarantees two ' + x.k + ' mods at most, so a third is luck: expect to look for a while, or drop one.'; });
+      var luck = kinds.filter(function (x) { return x.n > 2; }).map(function (x) { return 'The tree guarantees two ' + x.k.toLowerCase() + ' mods at most, so a third is luck: expect to look for a while, or drop one.'; });
       return {
         kind: 'base', key: 'tree', title: 'Get ' + an(it) + ' from the Genesis Tree',
         how: 'Only the Genesis Tree (Breach) puts ' + listAnd(grown.map(tName)) + ' on ' + an(it) + ', and no currency adds ' + (many ? 'them' : 'it') + ' later, so start from one that already has ' + (many ? 'them' : 'it') +
@@ -994,7 +994,7 @@
         if (two) how += ' Add an Omen of Greater Exaltation to put two ' + SIDE[Z.s] + 'es on at once.';
         var missNote;
         var cleanup = A.desecUsed ? null : 'the desecration';
-        if (A.hits <= 2) missNote = 'A miss this early is cheap to walk away from: a new base costs less than fixing junk.';
+        if (A.hits <= 2 && !grownOn(cat, A).length && !special(design.base).ring) missNote = 'A miss this early is cheap to walk away from: a new base costs less than fixing junk.';
         else missNote = 'If it misses, tell the planner what landed. It will weigh fixing it against carrying on.';
         return {
           kind: 'slam', side: Z.s, title: 'Add a ' + SIDE[Z.s], how: how,
@@ -1183,6 +1183,13 @@
       return c === undefined ? Infinity : c;
     }
 
+    /* Your mods on the item that only the Genesis Tree makes: no currency puts them back, so another base is no cheap way out. */
+    function grownOn(cat, A) {
+      return A.sides[0].mods.concat(A.sides[1].mods).filter(function (m) {
+        return m.status === 'hit' && m.mi !== null && m.mi !== undefined && methods(cat, { f: MODS[m.mi].f, mi: m.mi, lv: MODS[m.mi].l }).treeOnly;
+      });
+    }
+
     /* A target only desecration adds, on an item whose one desecrated mod is there to stay. */
     function noDesec(cat, A, t) { return A.desecKept && methods(cat, t).desecOnly; }
 
@@ -1190,7 +1197,7 @@
       var S0 = A.sides[s];
       var S = Object.assign({}, S0, { unfilled: S0.unfilled.filter(function (t) { return !(A.craftedUsed && methods(cat, t).craftOnly) && !noDesec(cat, A, t); }) });
       var lg = design.league || LEAGUE;
-      var options = [];
+      var options = [], grown = grownOn(cat, A);
       function lvl(m) { return m.pseudo ? 999 : MODS[m.mi].l; }
       function isJunk(m) { return (m.status === 'junk' || m.status === 'low') && !m.fract; }
       var aims = S.unfilled.filter(function (t) { return rolls(cat, A, t); });
@@ -1204,7 +1211,7 @@
       if (S.junkRem.length) {
         var pa = S.junkRem.length / S.removable.length;
         // mods only the Genesis Tree makes: losing one means looking for another item
-        var dear = S.removable.filter(function (m) { return m.status === 'hit' && m.mi !== null && methods(cat, { f: MODS[m.mi].f, mi: m.mi, lv: MODS[m.mi].l }).treeOnly; });
+        var dear = grown.filter(function (m) { return S.removable.indexOf(m) >= 0; });
         options.push({ key: 'annul', label: omenAn(s).n + ' + Orb of Annulment', mats: [omenAn(s), { k: 'annul', n: 'Orb of Annulment' }], p: pa,
           text: pa >= 0.995 ? 'Every ' + SIDE[s] + ' you could lose is junk, so this can only remove junk and frees the slot.' : 'Removes a random ' + SIDE[s] + ' and frees the slot: ' + oddsLabel(pa) + ' that it’s junk.' +
             (dear.length ? ' It could take ' + listAnd(dear.map(modLabel)) + ', which no currency puts back.' : ''), risk: dear.length ? 100 : 20,
@@ -1257,7 +1264,7 @@
           text: 'Keep the junk and finish without ' + tName(t) + '. Costs nothing, and you can bring it back later.',
           outcomes: [{ label: 'Skip ' + tName(t), o: { type: 'skip', f: t.f } }], project: { type: 'skip', f: t.f } });
       });
-      options.push({ key: 'restart', label: 'Start a new base', mats: [], p: 1, text: 'Throws this item away. Often the cheapest fix while only one or two of your mods are on it.',
+      options.push({ key: 'restart', label: 'Start a new base', mats: [], p: 1, text: 'Throws this item away. ' + (grown.length ? 'You’d have to find another ' + CLASS[cat.cls].n.toLowerCase() + ' from the Genesis Tree with ' + listAnd(grown.map(modLabel)) + '.' : 'Often the cheapest fix while only one or two of your mods are on it.'),
         outcomes: [{ label: 'Start a new base', o: { type: 'restart' } }], project: { type: 'restart' } });
       /* Rough average spend to make progress: certain fixes cost their price; a random removal pays again on misses
          plus about 20 div to re-add a good mod it takes (100 for one only the Genesis Tree makes); a Chaos reroll pays
@@ -1272,12 +1279,14 @@
       var paid = options.filter(function (op) { return op.mats.length && !op.once; }).sort(function (a, b) { return a.exp - b.exp; });
       var best0 = paid[0];
       var rec, why;
-      /* One mod on the item: a new base is cheaper than any removal. Two or more: fix it, unless having those mods again
-         costs a good deal less (mods that came with the base and an essence), or every fix is very dear. */
+      /* One mod on the item: a new base is cheaper than any removal, unless only the Genesis Tree makes that mod. Two or
+         more: fix it, unless having those mods again costs a good deal less (mods that came with the base and an
+         essence), or every fix is very dear. */
+      var few = A.hits <= 1 && !grown.length;
       var again = A.hits >= 2 ? rebuildCost(design, st.skip, A.hits) : Infinity;
       if (best0 && A.hits >= 2 && best0.exp >= 10 && again <= 25 && again <= 0.6 * best0.exp) { rec = find('restart'); why = 'again'; }
-      else if (best0 && (A.hits >= 2 || best0.exp <= 2) && best0.exp <= 50) { rec = best0; why = 'fix'; }
-      else if (A.hits <= 1) { rec = find('restart'); why = 'restart'; }
+      else if (best0 && (!few || best0.exp <= 2) && best0.exp <= 50) { rec = best0; why = 'fix'; }
+      else if (few) { rec = find('restart'); why = 'restart'; }
       else if (find('forge') && find('forge').cost <= 2) { rec = find('forge'); why = 'forge'; }   // before giving up on one, a cheap last try
       else { rec = find('settle') || find('restart'); why = 'settle'; }
       options.sort(function (a, b) {
@@ -1298,6 +1307,8 @@
           : why === 'again' ? 'A new base gets back to ' + A.hits + ' of your mods for ' + aboutDiv(again) + ' (rolling it included), and the cheapest fix here averages ' + aboutDiv(best0.exp) + '. Every option is still open.'
           : why === 'settle' ? 'Every fix here is dear, so skipping one target is the practical call. The other options are still listed.'
           : why === 'forge' ? 'Every other fix here is dear. A Forgemark is a long shot at a target, but it costs little, and whatever lands usually beats junk. If it misses, skip that target.'
+          : few ? 'The cheapest fix here averages ' + aboutDiv(best0.exp) + ', so try it before starting over.'
+          : grown.length ? 'Starting over would mean finding another ' + CLASS[cat.cls].n.toLowerCase() + ' with ' + listAnd(grown.map(modLabel)) + ', so fixing this one is usually the better bet.'
           : 'Starting over would mean rolling the ' + A.hits + ' mods you have again, with the same chance of junk, so fixing it is usually the better bet.',
         outcomes: rec.outcomes, project: rec.project
       };
@@ -1554,21 +1565,39 @@
       return best ? { base: whichBase(names[best], lines, ilvl), runeforged: /\bRuneforged\b|\bRunemastered\b/.test(line) } : null;
     }
     /* Family by mod text, per side: every tier's own wording counts ("fire an additional" and "fire 2 additional"). */
-    /* A mod an older save holds that patch 1.0 took out (DATA.gone: id -> [side, text]), as it is on this base now: the
-       same line, or "more" where it was "increased" (caster weapons), on either side (+levels of spell skills moved to
-       the prefixes). The tier nearest in value; "more" values don't compare, so there it's the second best. */
+    /* A mod an older save holds that isn't on this base any more, as [side, text]: one patch 1.0 took out (DATA.gone), or
+       one that still exists on other slots. */
+    var IDS = null;
+    function oldMod(id) {
+      if ((DATA.gone || {}).hasOwnProperty(id)) return DATA.gone[id];
+      if (!IDS) { IDS = Object.create(null); DATA.ids.forEach(function (x, n) { IDS[x] = n; }); }
+      var i = IDS[id];
+      return i === undefined ? null : [FAMS[MODS[i].f].s, MODS[i].x];
+    }
+    /* Lines 1.0 reworded: "more" for "increased" (caster weapons), "% increased" for "+% to" (a weapon's critical hit chance). */
+    function looseText(k) { return k.replace(/% more\b/g, '% increased').replace(/^\+#% to /, '#% increased '); }
+    /* That mod as it is on this base now: the same line, or its reworded one, on either side (+levels of spell skills moved
+       to the prefixes). The tier nearest in value; a reworded line's values don't compare, so there the tier that stands
+       as high among the new ones as it did among the old. */
     function successor(cat, id) {
-      var g = (DATA.gone || {})[id];
-      if (!g || !cat) return null;
-      var by = byText(cat), k = tmplText(g[1]), more = k.replace(/% increased/g, '% more');
-      var F = by[g[0]].get(k) || by[1 - g[0]].get(k), same = !!F;
-      if (!F) F = by[g[0]].get(more) || by[1 - g[0]].get(more);
+      var g = cat ? oldMod(id) : null;
+      if (!g) return null;
+      var by = byText(cat), k = tmplText(g[1]), F = by[g[0]].get(k) || by[1 - g[0]].get(k), same = !!F;
+      if (!F) {
+        var lk = looseText(k);
+        [g[0], 1 - g[0]].forEach(function (s) { if (!F) by[s].forEach(function (x, t) { if (!F && looseText(t) === lk) F = x; }); });
+      }
       if (!F) return null;
       var opts = tierOptions(cat, F.f).filter(function (o) { return o.kind === 'roll'; });
       if (!opts.length) opts = tierOptions(cat, F.f);
       if (!opts.length) return null;
-      var old = strengthOf(g[1]);
-      var o = same ? opts.slice().sort(function (a, b) { return Math.abs(strength(a.mi) - old) - Math.abs(strength(b.mi) - old); })[0] : opts[Math.min(1, opts.length - 1)];
+      var old = strengthOf(g[1]), o;
+      if (same) o = opts.slice().sort(function (a, b) { return Math.abs(strength(a.mi) - old) - Math.abs(strength(b.mi) - old); })[0];
+      else {
+        var stem = function (x) { return x.replace(/\d+_*$/, ''); }, was = Object.keys(DATA.gone || {}).filter(function (x) { return stem(x) === stem(id); })
+          .sort(function (a, b) { return strengthOf(DATA.gone[b][1]) - strengthOf(DATA.gone[a][1]); }), at = Math.max(0, was.indexOf(id));
+        o = opts[Math.round(at / Math.max(1, was.length - 1) * (opts.length - 1))];
+      }
       return { mi: o.mi, s: F.s };
     }
     /* Its name, for saying what a save lost. */

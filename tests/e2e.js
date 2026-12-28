@@ -5,13 +5,18 @@
  */
 const path = require('path');
 const fs = require('fs');
+const http = require('http');
 const assert = require('node:assert');
 let chromium;
 try { ({ chromium } = require('playwright')); } catch (e) {
   console.error('Playwright is not installed. Run: npm i -D playwright && npx playwright install chromium');
   process.exit(1);
 }
-const URL = 'file://' + path.join(__dirname, '..', 'docs', 'index.html');
+global.window = global.window || {};   // the page's own lists, for counts
+const SPECIALS = (require('../src/specials.js'), global.window.SPECIALS);
+const CHANGES = (require('../src/changes.js'), global.window.CHANGES);
+const PAGE = path.join(__dirname, '..', 'docs', 'index.html');
+let URL = '';   // served from here while the walks run, so storage behaves as on the real page
 const OUT = path.join(__dirname, 'shots');
 fs.mkdirSync(OUT, { recursive: true });
 
@@ -31,7 +36,7 @@ Sockets: S
 Item Level: 80
 --------
 { Prefix Modifier "Athlete's" (Tier: 1) — Life }
-+147(120-149) to maximum Life
++147(140-159) to maximum Life
 { Prefix Modifier "Chalybeous" (Tier: 1) — Mana }
 +113(105-124) to maximum Mana
 { Crafted Prefix Modifier "Verisium" }
@@ -51,9 +56,15 @@ async function addTarget(page, side, i, query, famText) {
 }
 
 (async () => {
+  const server = http.createServer((req, res) => { res.setHeader('Content-Type', 'text/html; charset=utf-8'); res.end(fs.readFileSync(PAGE)); });
+  await new Promise((ok) => server.listen(0, '127.0.0.1', ok));
+  URL = 'http://127.0.0.1:' + server.address().port + '/';
   const browser = await chromium.launch(process.env.CHROMIUM_PATH ? { executablePath: process.env.CHROMIUM_PATH } : {});
-  const errors = [];
-  for (const scheme of ['dark', 'light']) {
+  const errors = [], jobs = [];
+  // Each walk has its own browser context, so a few of them run at once. E2E_ONLY="phone,move" runs just those.
+  const only = (process.env.E2E_ONLY || '').split(',').filter(Boolean);
+  const job = (name, fn) => { if (!only.length || only.includes(name)) jobs.push([name, fn]); };
+  for (const scheme of ['dark', 'light']) job(scheme, async () => {
     const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 }, colorScheme: scheme });
     // Catch what "Copy for a chat" puts on the clipboard
     await ctx.addInitScript(() => {
@@ -70,7 +81,7 @@ async function addTarget(page, side, i, query, famText) {
     await addTarget(page, 0, 2, 'runic ward', 'Runic Ward');
     await addTarget(page, 1, 0, 'lightning resistance', 'Lightning Resistance');
     await addTarget(page, 1, 1, 'cold resistance', 'to Cold Resistance');
-    await addTarget(page, 1, 2, 'critical damage', 'Critical Damage Bonus');
+    await addTarget(page, 1, 2, 'critical hit chance', 'Critical Hit Chance');
     assert.equal(await page.locator('#d-item .box:not(.empty)').count(), 6);
     // Element and attribute words carry the game's colours, the word only
     assert.deepEqual(await page.locator('#d-item .box-text .kw').allTextContents(), ['Lightning', 'Cold']);
@@ -84,7 +95,7 @@ async function addTarget(page, side, i, query, famText) {
     await page.screenshot({ path: `${OUT}/${scheme}-design.png`, fullPage: true });
 
     // The header: full league names, and a Saved button that says where the craft is kept
-    assert.deepEqual(await page.locator('.bar [data-lg]').allInnerTexts(), ['Forbidden Rites', 'Runes of Aldur']);
+    assert.deepEqual(await page.locator('.bar [data-lg]').allInnerTexts(), ['Conquerors of Wraeclast', 'Hardcore']);
     assert.equal(await page.locator('.bar .brand-v').innerText(), 'V' + require('../package.json').appVersion, 'the app version shows in the header');
     await page.waitForSelector('#saved[data-state="local"]');
     await page.click('#saved');
@@ -94,9 +105,9 @@ async function addTarget(page, side, i, query, famText) {
     await page.click('#d-route [data-act="copy-craft"]');
     assert.match(await page.locator('#toast').innerText(), /Copied this craft as text/);
     const designText = await page.evaluate(() => window.__copied);
-    assert.match(designText, /^Path of Exile 2 crafting, patch 0\.5\.5\./);
+    assert.match(designText, /^Path of Exile 2 crafting, patch 1\.0\.1\./);
     assert.match(designText, /THE ITEM\nBlacksteel Gauntlets \(Gloves, Armour\/Evasion\), item level 82\./);
-    assert.match(designText, /- Runic Ward: \(31–40\)% increased Runic Ward\. How: Crafted slot · Sovereign Alloy\./);
+    assert.match(designText, /- Runic Ward: \(24–30\)% increased Runic Ward\. How: Crafted slot · Sovereign Alloy\./);
     assert.match(designText, /WHERE I AM NOW\nNot started/);
     assert.match(designText, /NEXT STEP \(step 3\)\nGet a magic base/);
 
@@ -120,7 +131,7 @@ async function addTarget(page, side, i, query, famText) {
     await page.click('#p-steps [data-act="rarity"][data-v="rare"]');
     assert.equal(await page.getAttribute('#p-item .seg [data-v="rare"]', 'aria-pressed'), 'true', 'the item card follows step 1');
     await page.click('#p-steps [data-act="start-copy"]');
-    for (const name of ['Runic Ward', 'Lightning Resistance', 'Cold Resistance', 'Critical Damage Bonus']) {
+    for (const name of ['Runic Ward', 'Lightning Resistance', 'Cold Resistance', 'Critical Hit Chance']) {
       await page.locator('.srow', { hasText: name }).first().locator('[data-act="have-del"]').click();
     }
     for (let k = 0; k < 2; k++) {
@@ -144,7 +155,7 @@ async function addTarget(page, side, i, query, famText) {
     await page.click('.steps-tools [data-act="copy-craft"]');
     const forgeText = await page.evaluate(() => window.__copied);
     assert.match(forgeText, /WHERE I AM NOW\nRare item\.\nPrefixes \(3 of 3\):\n- \+\(\d+–\d+\) to maximum Life: on target, T1/);
-    assert.match(forgeText, /\(31–40\)% increased Runic Ward: on target, crafted \(alloy\)/);
+    assert.match(forgeText, /\(24–30\)% increased Runic Ward: on target, crafted \(alloy\)/);
     assert.match(forgeText, /STEPS DONE\n1–2\. Started from a rare Blacksteel Gauntlets with Maximum Life, Maximum Mana, a junk suffix and a junk suffix\.\n3\. Add Runic Ward with the Sovereign Alloy: /);
     assert.match(forgeText, /NEXT STEP \(step 4\)\nMake room on the suffix side/);
     assert.match(forgeText, /Ways to do it:\n- .+\(suggested\)/);
@@ -294,25 +305,26 @@ async function addTarget(page, side, i, query, famText) {
     // Special crafts: the list under the slots, a pick fills the design, and the Forge has its market notes
     await page.click('#rail [data-act="sp-open"]');
     await page.waitForSelector('#spbox:not([hidden])');
-    assert.equal(await page.locator('.sp-item').count(), 7);
+    assert.equal(await page.locator('.sp-item').count(), SPECIALS.list.length);
     await page.locator('[data-act="sp-pick"][data-k="father"]').click();
     assert.ok(await page.locator('#spbox').isHidden());
     assert.match(await page.locator('#toast').innerText(), /^Runefather’s Grasping Mail: the mods are in your design\./);
     assert.equal(await page.locator('.bp-name').textContent(), "Runefather's Grasping Mail");
     assert.match(await page.locator('.sp-info').innerText(), /^Special craft: Runefather’s Grasping Mail/);
-    assert.equal(await page.locator('.box:not(.empty)').count(), 6);
+    const father = SPECIALS.list.find((x) => x.id === 'father');
+    assert.equal(await page.locator('.box:not(.empty)').count(), father.targets[0].length + father.targets[1].length);
     await page.click('[data-act="sp-notes"]');
     await page.waitForSelector('#p-intel[open]');
-    assert.match(await page.locator('#p-intel').innerText(), /Market notes · Runefather’s Grasping Mail[\s\S]*Who buys it\./);
+    assert.match(await page.locator('#p-intel').innerText(), /Market notes · Runefather’s Grasping Mail[\s\S]*To test first\./);
     assert.ok(await page.locator('#p-intel .intel-src a').count() >= 2, 'sources');
     // Mods by priority: six top lines and two alternatives, ticked against the item
     assert.equal(await page.locator('#p-intel .prio li').count(), 8);
-    assert.match(await page.locator('#p-intel .prio li').first().innerText(), /^1\s*Cast Speed/);
+    assert.match(await page.locator('#p-intel .prio li').first().innerText(), /^1\s*\+1 to Level of all Spell Skills/);
     assert.equal(await page.locator('#p-intel .prio-sum').count(), 0, 'nothing on the item yet');
     await page.click('#p-item [data-act="start-copy"]');
     await page.waitForSelector('#p-intel .prio-sum');
-    assert.match(await page.locator('#p-intel .prio-sum').innerText(), /^Your item: 6 of the top 6\.$/);
-    assert.equal(await page.locator('#p-intel .prio li.hit').count(), 6);
+    assert.match(await page.locator('#p-intel .prio-sum').innerText(), /^Your item: 4 of the top 6\.$/);
+    assert.equal(await page.locator('#p-intel .prio li.hit').count(), 4);
     assert.ok(await page.locator('#p-intel').evaluate((el) => el.open), 'hand edits leave the notes open');
     await page.screenshot({ path: `${OUT}/${scheme}-special.png` });
     await page.waitForTimeout(400);
@@ -334,7 +346,7 @@ async function addTarget(page, side, i, query, famText) {
     assert.equal(await page.locator('.bp-name').textContent(), 'Blacksteel Gauntlets');
     assert.equal(await page.inputValue('#d-ilvl'), '80');
     assert.ok(await page.isChecked('#d-rf'), 'runeforged');
-    assert.deepEqual((await page.locator('.box:not(.empty) .box-text').allInnerTexts()), ['+(120–149) to maximum Life', '+(105–124) to maximum Mana', '(31–40)% increased Runic Ward', '+(36–40)% to Cold Resistance', '+(31–35)% to Fire Resistance', '+(31–33) to Dexterity']);
+    assert.deepEqual((await page.locator('.box:not(.empty) .box-text').allInnerTexts()), ['+(140–159) to maximum Life', '+(105–124) to maximum Mana', '(24–30)% increased Runic Ward', '+(36–40)% to Cold Resistance', '+(31–35)% to Fire Resistance', '+(31–33) to Dexterity']);
     assert.deepEqual(await page.locator('.box-tier select').evaluateAll((els) => els.map((e) => e.selectedOptions[0].textContent)), ['T1+ · lvl 60', 'T1+ · lvl 60', 'Alloy', 'T2+ · lvl 71', 'T3+ · lvl 60', 'T2+ · lvl 74'], 'the tiers it has, numbered as in game');
     // My crafts: special crafts by name and in purple, rename in place, tick crafts to delete them together
     await page.click('#crafts-open');
@@ -366,182 +378,188 @@ async function addTarget(page, side, i, query, famText) {
     assert.match(await page.locator('#drawer .craft.cur .cn').innerText(), /^Blight Caress copy/, 'the name is saved');
     await page.keyboard.press('Escape');
     await ctx.close();
-  }
+  });
 
   // A last target that needs a second crafted slot: the plan offers Astrid's Creativity, then shows the way.
   // At 1280px wide the league switch sits in a row under the header.
-  const ctx2 = await browser.newContext({ viewport: { width: 1280, height: 900 }, colorScheme: 'dark' });
-  // This browser won't let the app copy, so "Copy for a chat" shows the text to copy by hand
-  await ctx2.addInitScript(() => {
-    Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText: () => Promise.reject(new Error('blocked')) } });
-    document.execCommand = () => false;
+  job('astrid', async () => {
+    const ctx2 = await browser.newContext({ viewport: { width: 1280, height: 900 }, colorScheme: 'dark' });
+    // This browser won't let the app copy, so "Copy for a chat" shows the text to copy by hand
+    await ctx2.addInitScript(() => {
+      Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText: () => Promise.reject(new Error('blocked')) } });
+      document.execCommand = () => false;
+    });
+    const q = await ctx2.newPage();
+    q.on('pageerror', (e) => errors.push('astrid: ' + e.message));
+    await q.goto(URL);
+    assert.ok(await q.locator('.league-row').isVisible(), 'league row under the header');
+    assert.ok(await q.locator('.bar .league-wrap').isHidden(), 'no league switch in the header');
+    await q.fill('#find-q', 'cryptic leggings');
+    await q.keyboard.press('Enter');
+    await addTarget(q, 0, 0, 'movement speed', 'Movement Speed');
+    await addTarget(q, 0, 1, 'runic ward', 'Runic Ward');
+    await addTarget(q, 1, 0, 'rarity', 'Rarity of Items');
+    await addTarget(q, 1, 1, 'socketed augment', 'Socketed Augment');
+    await q.click('[data-act="to-plan"]');
+    await q.click('#p-item [data-act="start-copy"]');
+    await q.locator('.srow', { hasText: 'Socketed Augment' }).locator('[data-act="have-del"]').click();
+    await q.click('#p-steps [data-act="setup-done"]');
+    assert.match(await q.locator('.card h3').textContent(), /Use Astrid’s Creativity for Effect of Socketed Augment Items/);
+    // The rune offer compares what each way on still costs
+    await q.waitForFunction(() => [...document.querySelectorAll('.oc .ofin')].every((e) => !/…/.test(e.textContent)));
+    assert.match(await q.locator('.cmp .oc[data-ck="astrid"] .otry').innerText(), /^the rune: /);
+    assert.match(await q.locator('.cmp .oc[data-ck="astrid"] .ofin').innerText(), /to finish|Very high/);
+    await q.screenshot({ path: `${OUT}/dark-astrid.png`, fullPage: true });
+    await q.click('.card [data-act="out"][data-i="0"]');
+    assert.match(await q.locator('#toast').innerText(), /Astrid’s Creativity is on/);
+    assert.equal(await q.locator('.st', { hasText: 'Socket Astrid’s Creativity' }).count(), 1, 'the plan sockets the rune');
+    await q.click('.steps-tools [data-act="copy-craft"]');
+    await q.waitForSelector('#copybox:not([hidden])');
+    assert.match(await q.inputValue('#cb-text'), /I plan to use Astrid’s Creativity so it can hold two crafted mods\./);
+    assert.match(await q.inputValue('#cb-text'), /\nNEXT STEP \(step 3\)\n.+\n[\s\S]*\d+\. Socket Astrid’s Creativity: Artificer’s Orb, Astrid’s Creativity/);
+    await q.screenshot({ path: `${OUT}/dark-copybox.png` });
+    await q.keyboard.press('Escape');
+    assert.ok(await q.locator('#copybox').isHidden());
+    await q.click('.tabs [data-go="design"]');
+    assert.ok(await q.isChecked('#d-astrid'));
+    // The gold + starts a new craft in the same slot and says the old one is saved
+    await q.click('.new-btn');
+    assert.match(await q.locator('#toast').innerText(), /New craft started\. The Cryptic Leggings craft is saved in My crafts/);
+    assert.equal(await q.locator('#d-item .box:not(.empty)').count(), 0);
+    assert.equal(await q.locator('.slot[aria-pressed="true"]').getAttribute('data-cls'), 'boots');
+    await ctx2.close();
   });
-  const q = await ctx2.newPage();
-  q.on('pageerror', (e) => errors.push('astrid: ' + e.message));
-  await q.goto(URL);
-  assert.ok(await q.locator('.league-row').isVisible(), 'league row under the header');
-  assert.ok(await q.locator('.bar .league-wrap').isHidden(), 'no league switch in the header');
-  await q.fill('#find-q', 'cryptic leggings');
-  await q.keyboard.press('Enter');
-  await addTarget(q, 0, 0, 'movement speed', 'Movement Speed');
-  await addTarget(q, 0, 1, 'runic ward', 'Runic Ward');
-  await addTarget(q, 1, 0, 'rarity', 'Rarity of Items');
-  await addTarget(q, 1, 1, 'socketed augment', 'Socketed Augment');
-  await q.click('[data-act="to-plan"]');
-  await q.click('#p-item [data-act="start-copy"]');
-  await q.locator('.srow', { hasText: 'Socketed Augment' }).locator('[data-act="have-del"]').click();
-  await q.click('#p-steps [data-act="setup-done"]');
-  assert.match(await q.locator('.card h3').textContent(), /Use Astrid’s Creativity for Effect of Socketed Augment Items/);
-  // The rune offer compares what each way on still costs
-  await q.waitForFunction(() => [...document.querySelectorAll('.oc .ofin')].every((e) => !/…/.test(e.textContent)));
-  assert.match(await q.locator('.cmp .oc[data-ck="astrid"] .otry').innerText(), /^the rune: /);
-  assert.match(await q.locator('.cmp .oc[data-ck="astrid"] .ofin').innerText(), /to finish|Very high/);
-  await q.screenshot({ path: `${OUT}/dark-astrid.png`, fullPage: true });
-  await q.click('.card [data-act="out"][data-i="0"]');
-  assert.match(await q.locator('#toast').innerText(), /Astrid’s Creativity is on/);
-  assert.equal(await q.locator('.st', { hasText: 'Socket Astrid’s Creativity' }).count(), 1, 'the plan sockets the rune');
-  await q.click('.steps-tools [data-act="copy-craft"]');
-  await q.waitForSelector('#copybox:not([hidden])');
-  assert.match(await q.inputValue('#cb-text'), /I plan to use Astrid’s Creativity so it can hold two crafted mods\./);
-  assert.match(await q.inputValue('#cb-text'), /\nNEXT STEP \(step 3\)\n.+\n[\s\S]*\d+\. Socket Astrid’s Creativity: Artificer’s Orb, Astrid’s Creativity/);
-  await q.screenshot({ path: `${OUT}/dark-copybox.png` });
-  await q.keyboard.press('Escape');
-  assert.ok(await q.locator('#copybox').isHidden());
-  await q.click('.tabs [data-go="design"]');
-  assert.ok(await q.isChecked('#d-astrid'));
-  // The gold + starts a new craft in the same slot and says the old one is saved
-  await q.click('.new-btn');
-  assert.match(await q.locator('#toast').innerText(), /New craft started\. The Cryptic Leggings craft is saved in My crafts/);
-  assert.equal(await q.locator('#d-item .box:not(.empty)').count(), 0);
-  assert.equal(await q.locator('.slot[aria-pressed="true"]').getAttribute('data-cls'), 'boots');
-  await ctx2.close();
 
   // Phone
-  const ph = await browser.newContext({ viewport: { width: 400, height: 860 }, isMobile: true, hasTouch: true, deviceScaleFactor: 2 });
-  const p = await ph.newPage();
-  p.on('pageerror', (e) => errors.push('phone: ' + e.message));
-  await p.goto(URL);
-  await addTarget(p, 0, 0, 'maximum life', 'to maximum Life');
-  await p.click('[data-act="to-plan"]');
-  // On a phone the steps come first, with the setup steps' buttons at the top
-  assert.ok(await p.locator('#p-steps .pick3').isVisible());
-  await p.locator('#p-steps [data-act="rarity"][data-v="magic"]').tap();
-  await p.locator('#p-steps [data-act="suggest"]').tap();
-  assert.match(await p.locator('.now-on').innerText(), /On it now: Maximum Life/);
-  assert.match(await p.locator('.st.now .card-k').textContent(), /Now · step 3/, 'Suggest fills in the item, so step 3 is next');
-  // Step 3 says what to buy; the tier you got can be set, then Bought it records the base and the plan goes on
-  assert.match(await p.locator('.st.now .card h3').innerText(), /^Buy a magic /);
-  assert.match(await p.locator('.buy-mods').innerText(), /Maximum Life/);
-  assert.match(await p.locator('.st.next h4').first().innerText(), /Step 4:/, 'the plan follows the purchase');
-  await p.locator('.buy-mods select').first().selectOption({ label: 'T2' });
-  assert.match(await p.locator('#p-card .have:not(.empty) .h-text').first().innerText(), /maximum Life/);
-  await p.locator('[data-act="buy-done"]').tap();
-  assert.match(await p.locator('.st.now .card-k').textContent(), /Now · step 4/);
-  assert.match(await p.locator('.st.done:not(.setup-done)').first().innerText(), /Buy a magic [\s\S]*Bought it: Maximum Life T2/);
-  await p.locator('.steps-tools [data-act="undo"]').tap();
-  assert.match(await p.locator('.st.now .card h3').innerText(), /^Buy a magic /, 'Undo brings the purchase back');
-  assert.ok(await p.locator('#p-steps .to-item').isVisible(), 'a jump to the item card on a phone');
-  const [sw, w] = await p.evaluate(() => [document.documentElement.scrollWidth, window.innerWidth]);
-  assert.ok(sw <= w, 'no sideways scroll on a phone');
-  assert.ok(await p.locator('.league-row').isVisible(), 'league switch under the header on a phone');
-  assert.deepEqual(await p.locator('.league-row [data-lg]').allInnerTexts(), ['FR', 'RoA'], 'short league names on a phone');
-  assert.equal(await p.locator('#saved').innerText(), 'Saved');
-  await p.screenshot({ path: `${OUT}/phone-plan.png`, fullPage: true });
-  // The shopping list fits a phone too
-  await p.locator('.steps-tools [data-act="shop"]').tap();
-  await p.waitForSelector('#shop');
-  const [sw3, w3] = await p.evaluate(() => [document.documentElement.scrollWidth, window.innerWidth]);
-  assert.ok(sw3 <= w3, 'no sideways scroll with the shopping list open');
-  await p.screenshot({ path: `${OUT}/phone-cost.png`, fullPage: true });
-  await p.locator('#p-cost').screenshot({ path: `${OUT}/phone-shop.png` });
-  await p.locator('[data-act="shop-close"]').tap();
-  // The Story screen: the story at five lengths, and a fact at a time
-  await p.locator('.tabbar [data-go="story"]').tap();
-  const lens = await p.locator('#s-len button').allInnerTexts();
-  assert.deepEqual(lens, ['50 words', '100 words', '250 words', '500 words', '1,000 words']);
-  for (const [i, target] of [[0, 50], [2, 250], [4, 1000]]) {
-    await p.locator('#s-len button').nth(i).tap();
-    const words = (await p.locator('#s-text').innerText()).trim().split(/\s+/).length;
-    assert.ok(Math.abs(words - target) <= target * 0.2, target + ' words: got ' + words);
-  }
-  const fact = await p.locator('#s-fact').innerText();
-  assert.ok(fact.length > 20, 'a fact');
-  await p.locator('[data-act="story-fact"]').tap();
-  assert.notEqual(await p.locator('#s-fact').innerText(), fact, 'another fact');
-  const [sw4, w4] = await p.evaluate(() => [document.documentElement.scrollWidth, window.innerWidth]);
-  assert.ok(sw4 <= w4, 'no sideways scroll on the Story screen');
-  await p.screenshot({ path: `${OUT}/phone-story.png`, fullPage: true });
-  await p.click('.tabbar [data-go="design"]');
-  await p.fill('#find-q', 'cryptic leg');
-  await p.screenshot({ path: `${OUT}/phone-find.png` });
-  await p.locator('.fo').first().tap();
-  assert.equal(await p.locator('.bp-name').textContent(), 'Cryptic Leggings');
-  const [sw2, w2] = await p.evaluate(() => [document.documentElement.scrollWidth, window.innerWidth]);
-  assert.ok(sw2 <= w2, 'no sideways scroll on a phone after a search');
-  // On a phone the slot list is a drawer from the left instead of the side rail
-  assert.ok(await p.locator('#rail').isHidden(), 'no slot rail on a phone');
-  await p.tap('#slot-pick');
-  await p.waitForSelector('#slots:not([hidden])');
-  assert.equal(await p.locator('#slots .slot[data-act="cls"]').count(), await p.evaluate(() => window.DATA.classes.length));
-  assert.equal(await p.locator('#slots [data-act="sp-open"]').count(), 1, 'Special under the slots');
-  await p.locator('#slots .drawer-card').evaluate((el) => Promise.all(el.getAnimations().map((a) => a.finished)));
-  await p.screenshot({ path: `${OUT}/phone-slots.png` });
-  await p.locator('#slots [data-cls="ring"]').tap();
-  await p.waitForSelector('#slots', { state: 'hidden' });
-  assert.equal(await p.locator('.bp-name').textContent(), 'Prismatic Ring');
-  assert.match(await p.locator('#slot-pick').textContent(), /Ring/);
-  // Special crafts on a phone: from the slot drawer
-  await p.tap('#slot-pick');
-  await p.waitForSelector('#slots:not([hidden])');
-  await p.locator('#slots [data-act="sp-open"]').tap();
-  await p.waitForSelector('#spbox:not([hidden])');
-  const [sw6, w6] = await p.evaluate(() => [document.documentElement.scrollWidth, window.innerWidth]);
-  assert.ok(sw6 <= w6, 'no sideways scroll with the special list open');
-  await p.screenshot({ path: `${OUT}/phone-special.png` });
-  await p.locator('[data-act="sp-pick"][data-k="ma-gloves"]').tap();
-  assert.equal(await p.locator('.bp-name').textContent(), 'Secured Wraps');
-  // Import on a phone, as my item in progress: the Forge starts from it
-  await p.locator('.imp-btn[data-act="imp-open"]').tap();
-  await p.fill('#imp-text', GAME_ITEM);
-  await p.locator('#imp-mine').check();
-  const [sw5, w5] = await p.evaluate(() => [document.documentElement.scrollWidth, window.innerWidth]);
-  assert.ok(sw5 <= w5, 'no sideways scroll with the import box open');
-  await p.screenshot({ path: `${OUT}/phone-import.png` });
-  await p.locator('[data-act="imp-go"]').tap();
-  assert.match(await p.locator('#toast').innerText(), /on your item in the Forge too\./);
-  await p.locator('.tabbar [data-go="plan"]').tap();
-  const have = await p.locator('#p-item').innerText();
-  for (const t of ['maximum Life', 'maximum Mana', 'Runic Ward', 'Cold Resistance', 'Fire Resistance', 'Dexterity']) assert.ok(have.includes(t), 'on the item: ' + t);
-  assert.doesNotMatch(await p.locator('.st.now .card h3').innerText(), /What kind of item|What’s on it/, 'the setup is done: the plan goes on from the item');
+  job('phone', async () => {
+    const ph = await browser.newContext({ viewport: { width: 400, height: 860 }, isMobile: true, hasTouch: true, deviceScaleFactor: 2 });
+    const p = await ph.newPage();
+    p.on('pageerror', (e) => errors.push('phone: ' + e.message));
+    await p.goto(URL);
+    await addTarget(p, 0, 0, 'maximum life', 'to maximum Life');
+    await p.click('[data-act="to-plan"]');
+    // On a phone the steps come first, with the setup steps' buttons at the top
+    assert.ok(await p.locator('#p-steps .pick3').isVisible());
+    await p.locator('#p-steps [data-act="rarity"][data-v="magic"]').tap();
+    await p.locator('#p-steps [data-act="suggest"]').tap();
+    assert.match(await p.locator('.now-on').innerText(), /On it now: Maximum Life/);
+    assert.match(await p.locator('.st.now .card-k').textContent(), /Now · step 3/, 'Suggest fills in the item, so step 3 is next');
+    // Step 3 says what to buy; the tier you got can be set, then Bought it records the base and the plan goes on
+    assert.match(await p.locator('.st.now .card h3').innerText(), /^Buy a magic /);
+    assert.match(await p.locator('.buy-mods').innerText(), /Maximum Life/);
+    assert.match(await p.locator('.st.next h4').first().innerText(), /Step 4:/, 'the plan follows the purchase');
+    await p.locator('.buy-mods select').first().selectOption({ label: 'T2' });
+    assert.match(await p.locator('#p-card .have:not(.empty) .h-text').first().innerText(), /maximum Life/);
+    await p.locator('[data-act="buy-done"]').tap();
+    assert.match(await p.locator('.st.now .card-k').textContent(), /Now · step 4/);
+    assert.match(await p.locator('.st.done:not(.setup-done)').first().innerText(), /Buy a magic [\s\S]*Bought it: Maximum Life T2/);
+    await p.locator('.steps-tools [data-act="undo"]').tap();
+    assert.match(await p.locator('.st.now .card h3').innerText(), /^Buy a magic /, 'Undo brings the purchase back');
+    assert.ok(await p.locator('#p-steps .to-item').isVisible(), 'a jump to the item card on a phone');
+    const [sw, w] = await p.evaluate(() => [document.documentElement.scrollWidth, window.innerWidth]);
+    assert.ok(sw <= w, 'no sideways scroll on a phone');
+    assert.ok(await p.locator('.league-row').isVisible(), 'league switch under the header on a phone');
+    assert.deepEqual(await p.locator('.league-row [data-lg]').allInnerTexts(), ['SC', 'HC'], 'short league names on a phone');
+    assert.equal(await p.locator('#saved').innerText(), 'Saved');
+    await p.screenshot({ path: `${OUT}/phone-plan.png`, fullPage: true });
+    // The shopping list fits a phone too
+    await p.locator('.steps-tools [data-act="shop"]').tap();
+    await p.waitForSelector('#shop');
+    const [sw3, w3] = await p.evaluate(() => [document.documentElement.scrollWidth, window.innerWidth]);
+    assert.ok(sw3 <= w3, 'no sideways scroll with the shopping list open');
+    await p.screenshot({ path: `${OUT}/phone-cost.png`, fullPage: true });
+    await p.locator('#p-cost').screenshot({ path: `${OUT}/phone-shop.png` });
+    await p.locator('[data-act="shop-close"]').tap();
+    // The Story screen: the story at five lengths, and a fact at a time
+    await p.locator('.tabbar [data-go="story"]').tap();
+    const lens = await p.locator('#s-len button').allInnerTexts();
+    assert.deepEqual(lens, ['50 words', '100 words', '250 words', '500 words', '1,000 words']);
+    for (const [i, target] of [[0, 50], [2, 250], [4, 1000]]) {
+      await p.locator('#s-len button').nth(i).tap();
+      const words = (await p.locator('#s-text').innerText()).trim().split(/\s+/).length;
+      assert.ok(Math.abs(words - target) <= target * 0.2, target + ' words: got ' + words);
+    }
+    const fact = await p.locator('#s-fact').innerText();
+    assert.ok(fact.length > 20, 'a fact');
+    await p.locator('[data-act="story-fact"]').tap();
+    assert.notEqual(await p.locator('#s-fact').innerText(), fact, 'another fact');
+    const [sw4, w4] = await p.evaluate(() => [document.documentElement.scrollWidth, window.innerWidth]);
+    assert.ok(sw4 <= w4, 'no sideways scroll on the Story screen');
+    await p.screenshot({ path: `${OUT}/phone-story.png`, fullPage: true });
+    await p.click('.tabbar [data-go="design"]');
+    await p.fill('#find-q', 'cryptic leg');
+    await p.screenshot({ path: `${OUT}/phone-find.png` });
+    await p.locator('.fo').first().tap();
+    assert.equal(await p.locator('.bp-name').textContent(), 'Cryptic Leggings');
+    const [sw2, w2] = await p.evaluate(() => [document.documentElement.scrollWidth, window.innerWidth]);
+    assert.ok(sw2 <= w2, 'no sideways scroll on a phone after a search');
+    // On a phone the slot list is a drawer from the left instead of the side rail
+    assert.ok(await p.locator('#rail').isHidden(), 'no slot rail on a phone');
+    await p.tap('#slot-pick');
+    await p.waitForSelector('#slots:not([hidden])');
+    assert.equal(await p.locator('#slots .slot[data-act="cls"]').count(), await p.evaluate(() => window.DATA.classes.length));
+    assert.equal(await p.locator('#slots [data-act="sp-open"]').count(), 1, 'Special under the slots');
+    await p.locator('#slots .drawer-card').evaluate((el) => Promise.all(el.getAnimations().map((a) => a.finished)));
+    await p.screenshot({ path: `${OUT}/phone-slots.png` });
+    await p.locator('#slots [data-cls="ring"]').tap();
+    await p.waitForSelector('#slots', { state: 'hidden' });
+    assert.equal(await p.locator('.bp-name').textContent(), 'Prismatic Ring');
+    assert.match(await p.locator('#slot-pick').textContent(), /Ring/);
+    // Special crafts on a phone: from the slot drawer
+    await p.tap('#slot-pick');
+    await p.waitForSelector('#slots:not([hidden])');
+    await p.locator('#slots [data-act="sp-open"]').tap();
+    await p.waitForSelector('#spbox:not([hidden])');
+    const [sw6, w6] = await p.evaluate(() => [document.documentElement.scrollWidth, window.innerWidth]);
+    assert.ok(sw6 <= w6, 'no sideways scroll with the special list open');
+    await p.screenshot({ path: `${OUT}/phone-special.png` });
+    await p.locator('[data-act="sp-pick"][data-k="ma-gloves"]').tap();
+    assert.equal(await p.locator('.bp-name').textContent(), 'Secured Wraps');
+    // Import on a phone, as my item in progress: the Forge starts from it
+    await p.locator('.imp-btn[data-act="imp-open"]').tap();
+    await p.fill('#imp-text', GAME_ITEM);
+    await p.locator('#imp-mine').check();
+    const [sw5, w5] = await p.evaluate(() => [document.documentElement.scrollWidth, window.innerWidth]);
+    assert.ok(sw5 <= w5, 'no sideways scroll with the import box open');
+    await p.screenshot({ path: `${OUT}/phone-import.png` });
+    await p.locator('[data-act="imp-go"]').tap();
+    assert.match(await p.locator('#toast').innerText(), /on your item in the Forge too\./);
+    await p.locator('.tabbar [data-go="plan"]').tap();
+    const have = await p.locator('#p-item').innerText();
+    for (const t of ['maximum Life', 'maximum Mana', 'Runic Ward', 'Cold Resistance', 'Fire Resistance', 'Dexterity']) assert.ok(have.includes(t), 'on the item: ' + t);
+    assert.doesNotMatch(await p.locator('.st.now .card h3').innerText(), /What kind of item|What’s on it/, 'the setup is done: the plan goes on from the item');
+  });
 
   // The Forge's two imports: next to Want (the design, as on Design) and next to Have (your item in progress, also at step 2)
-  const fctx = await browser.newContext({ viewport: { width: 1440, height: 1000 }, colorScheme: 'dark' });
-  const f = await fctx.newPage();
-  f.on('pageerror', (e) => errors.push('forge import: ' + e.message));
-  await f.goto(URL);
-  await f.click('.tabs [data-go="plan"]');
-  await f.click('#p-item [data-act="imp-open"]');
-  await f.fill('#imp-text', GAME_ITEM);
-  await f.click('[data-act="imp-go"]');
-  assert.ok(await f.locator('#v-plan').isVisible(), 'the Want import stays in the Forge');
-  assert.equal(await f.locator('#p-item .want .wn').count(), 6, 'six targets on the Want side');
-  await f.locator('.st.now button', { hasText: 'Rare' }).first().click();
-  await f.locator('.st.now [data-act="imp-have"]').click();
-  assert.equal(await f.locator('#imp-mine').count(), 0, 'no "it\'s my item" box: it is your item');
-  await f.fill('#imp-text', GAME_ITEM.replace('+113(105-124) to maximum Mana', '+95(90-104) to maximum Mana'));
-  assert.equal(await f.locator('[data-act="imp-go"]').innerText(), 'Put it on my item');
-  await f.click('[data-act="imp-go"]');
-  assert.match(await f.locator('#toast').innerText(), /^Your item now has its 6 mods from the game\. The steps follow it\.$/);
-  assert.doesNotMatch(await f.locator('.st.now .card h3').innerText(), /What kind of item|What’s on it/, 'the setup is done');
-  assert.match(await f.locator('#p-item').innerText(), /T2/, 'the mana it has, at T2');
-  assert.match(await f.getAttribute('.steps-tools [data-act="undo"]', 'title'), /Imported from the game/, 'one undoable edit');
-  await f.click('#p-item [data-act="imp-have"]');
-  await f.fill('#imp-text', 'Item Class: Body Armours\nRarity: Rare\nX\nGrasping Mail\n--------\nItem Level: 81\n--------\n+100 to maximum Life');
-  assert.match(await f.locator('#imp-prev .imp-err').innerText(), /this craft is for Gloves/);
-  assert.ok(await f.locator('[data-act="imp-go"]').isDisabled(), 'another slot can’t go on this item');
-  await f.keyboard.press('Escape');
-  await f.screenshot({ path: `${OUT}/dark-forge-import.png` });
-  await fctx.close();
+  job('forge import', async () => {
+    const fctx = await browser.newContext({ viewport: { width: 1440, height: 1000 }, colorScheme: 'dark' });
+    const f = await fctx.newPage();
+    f.on('pageerror', (e) => errors.push('forge import: ' + e.message));
+    await f.goto(URL);
+    await f.click('.tabs [data-go="plan"]');
+    await f.click('#p-item [data-act="imp-open"]');
+    await f.fill('#imp-text', GAME_ITEM);
+    await f.click('[data-act="imp-go"]');
+    assert.ok(await f.locator('#v-plan').isVisible(), 'the Want import stays in the Forge');
+    assert.equal(await f.locator('#p-item .want .wn').count(), 6, 'six targets on the Want side');
+    await f.locator('.st.now button', { hasText: 'Rare' }).first().click();
+    await f.locator('.st.now [data-act="imp-have"]').click();
+    assert.equal(await f.locator('#imp-mine').count(), 0, 'no "it\'s my item" box: it is your item');
+    await f.fill('#imp-text', GAME_ITEM.replace('+113(105-124) to maximum Mana', '+95(90-104) to maximum Mana'));
+    assert.equal(await f.locator('[data-act="imp-go"]').innerText(), 'Put it on my item');
+    await f.click('[data-act="imp-go"]');
+    assert.match(await f.locator('#toast').innerText(), /^Your item now has its 6 mods from the game\. The steps follow it\.$/);
+    assert.doesNotMatch(await f.locator('.st.now .card h3').innerText(), /What kind of item|What’s on it/, 'the setup is done');
+    assert.match(await f.locator('#p-item').innerText(), /T2/, 'the mana it has, at T2');
+    assert.match(await f.getAttribute('.steps-tools [data-act="undo"]', 'title'), /Imported from the game/, 'one undoable edit');
+    await f.click('#p-item [data-act="imp-have"]');
+    await f.fill('#imp-text', 'Item Class: Body Armours\nRarity: Rare\nX\nGrasping Mail\n--------\nItem Level: 81\n--------\n+100 to maximum Life');
+    assert.match(await f.locator('#imp-prev .imp-err').innerText(), /this craft is for Gloves/);
+    assert.ok(await f.locator('[data-act="imp-go"]').isDisabled(), 'another slot can’t go on this item');
+    await f.keyboard.press('Escape');
+    await f.screenshot({ path: `${OUT}/dark-forge-import.png` });
+    await fctx.close();
+  });
 
   // Moving a mod to another row of its box: Cold Resistance kept in place of Fire Resistance (drag, keyboard, Keep)
   const MOVE_STATE = (() => {
@@ -552,81 +570,84 @@ async function addTarget(page, side, i, query, famText) {
     const k = (s, t, tl) => ({ k: DATA.ids[mi(s, t, tl)] });
     const craft = { v: 2, id: 'mv1', cls: 'gloves', base: 'Secured Wraps', ilvl: 82, su: 3, at: 1, h: [],
       t: [[k(0, 'Adds # to # Lightning damage to Attacks', 'T1'), k(0, 'Adds # to # Cold damage to Attacks', 'T1'), k(0, '#% increased Evasion and Energy Shield', 'T1')],
-        [k(1, '+# to Level of all Melee Skills', 'T1'), k(1, '#% increased Critical Damage Bonus', 'T1'), k(1, '+#% to Fire Resistance', 'T2')]],
+        [k(1, '+# to Level of all Melee Skills', 'T1'), k(1, '#% increased Critical Hit Chance', 'T1'), k(1, '+#% to Fire Resistance', 'T2')]],
       st: { r: 'rare', d: {}, sk: [], m: [
         Object.assign({ id: 'ev', s: 0, mk: 'auto' }, k(0, '#% increased Evasion and Energy Shield', 'T1')),
         Object.assign({ id: 'cold', s: 1, mk: 'auto' }, k(1, '+#% to Cold Resistance', 'T4')),
-        Object.assign({ id: 'crit', s: 1, mk: 'auto' }, k(1, '#% increased Critical Damage Bonus', 'T1'))] } };
-    return JSON.stringify({ crafts: { mv1: craft }, cur: 'mv1', league: 'fr', view: 'plan' });
+        Object.assign({ id: 'crit', s: 1, mk: 'auto' }, k(1, '#% increased Critical Hit Chance', 'T1'))] } };
+    return JSON.stringify({ crafts: { mv1: craft }, cur: 'mv1', league: 'sc', view: 'plan' });
   })();
-  const mctx = await browser.newContext({ viewport: { width: 1440, height: 1000 }, colorScheme: 'dark' });
-  await mctx.addInitScript((st) => { if (!sessionStorage.getItem('seeded')) { localStorage.setItem('poe2-crafting-playbook-app-v2', st); sessionStorage.setItem('seeded', '1'); } }, MOVE_STATE);
-  const mv = await mctx.newPage();
-  mv.on('pageerror', (e) => errors.push('move: ' + e.message));
-  await mv.goto(URL + '#forge');
-  const nowTitle = () => mv.locator('.st.now .card h3').innerText();
-  assert.equal(await nowTitle(), 'Make room on the suffix side');
-  const skips = await mv.locator('.st.now .opt .ol').allInnerTexts();
-  assert.ok(skips.some((t) => /^Skip Level of all Melee Skills/.test(t)) && skips.some((t) => /^Skip Fire Resistance/.test(t)), 'a skip for each target that needs the slot');
-  assert.equal(await mv.locator('#p-item .h-grip').count(), 1, 'only the mod that isn’t a target can move');
-  // Drag it by its grip onto the Fire Resistance row
-  const gb = await mv.locator('#p-item .h-grip[data-id="cold"]').boundingBox();
-  const tb = await mv.locator('#p-item .srow[data-s="1"][data-r="2"]').boundingBox();
-  await mv.mouse.move(gb.x + gb.width / 2, gb.y + gb.height / 2);
-  await mv.mouse.down();
-  await mv.mouse.move(gb.x + 20, gb.y + 30, { steps: 4 });
-  await mv.mouse.move(tb.x + tb.width * 0.7, tb.y + tb.height / 2, { steps: 8 });
-  assert.equal(await mv.locator('#p-item .srow.drop-over').getAttribute('data-r'), '2', 'the row under the pointer lights up');
-  await mv.mouse.up();
-  assert.match(await mv.locator('#toast').innerText(), /^Cold Resistance now counts in place of Fire Resistance\./);
-  const fireRow = mv.locator('#p-item .srow[data-s="1"][data-r="2"]');
-  assert.match(await fireRow.innerText(), /Cold Resistance[\s\S]*In place of Fire Resistance · T4/);
-  assert.equal(await fireRow.locator('[data-act="mark"][data-v="keep"]').getAttribute('aria-pressed'), 'true', 'kept');
-  assert.notEqual(await nowTitle(), 'Make room on the suffix side', 'no room to make: the steps go on');
-  await mv.reload();
-  assert.match(await mv.locator('#p-item .srow[data-s="1"][data-r="2"]').innerText(), /In place of Fire Resistance/, 'saved with the craft');
-  await mv.screenshot({ path: `${OUT}/dark-forge-move.png` });
-  await mv.click('#p-item [data-act="undo"]');
-  assert.equal(await nowTitle(), 'Make room on the suffix side', 'Undo takes it back');
-  // Keyboard: the grip picks it up, the rows it can go to become buttons, Escape puts it down
-  await mv.focus('#p-item .h-grip[data-id="cold"]');
-  await mv.keyboard.press('Enter');
-  assert.equal(await mv.locator('#p-item .have.drop').count(), 1);
-  assert.equal(await mv.evaluate(() => document.activeElement.getAttribute('data-act')), 'move-to', 'focus on the first row it can go to');
-  await mv.keyboard.press('Escape');
-  assert.equal(await mv.locator('#p-item .have.drop').count(), 0);
-  assert.equal(await mv.evaluate(() => document.activeElement.getAttribute('data-act')), 'move', 'focus back on the grip');
-  await mv.keyboard.press('Enter');
-  await mv.keyboard.press('Enter');
-  assert.match(await mv.locator('#p-item .srow[data-s="1"][data-r="2"]').innerText(), /In place of Fire Resistance/);
-  // Ditch puts it back as junk; Keep in a target's row keeps it in place of that target
-  await mv.click('#p-item .srow[data-s="1"][data-r="2"] [data-act="mark"][data-v="junk"]');
-  const firstRow = mv.locator('#p-item .srow[data-s="1"][data-r="0"]');
-  assert.match(await firstRow.innerText(), /Cold Resistance[\s\S]*Not wanted/);
-  await firstRow.locator('[data-act="mark"][data-v="keep"]').click();
-  assert.match(await firstRow.innerText(), /In place of Level of all Melee Skills/);
-  await mctx.close();
+  job('move', async () => {
+    const mctx = await browser.newContext({ viewport: { width: 1440, height: 1000 }, colorScheme: 'dark' });
+    await mctx.addInitScript((st) => { if (!sessionStorage.getItem('seeded')) { localStorage.setItem('poe2-crafting-playbook-app-v2', st); sessionStorage.setItem('seeded', '1'); } }, MOVE_STATE);
+    const mv = await mctx.newPage();
+    mv.on('pageerror', (e) => errors.push('move: ' + e.message));
+    await mv.goto(URL + '#forge');
+    const nowTitle = () => mv.locator('.st.now .card h3').innerText();
+    assert.equal(await nowTitle(), 'Make room on the suffix side');
+    const skips = await mv.locator('.st.now .opt .ol').allInnerTexts();
+    assert.ok(skips.some((t) => /^Skip Level of all Melee Skills/.test(t)) && skips.some((t) => /^Skip Fire Resistance/.test(t)), 'a skip for each target that needs the slot');
+    assert.equal(await mv.locator('#p-item .h-grip').count(), 1, 'only the mod that isn’t a target can move');
+    // Drag it by its grip onto the Fire Resistance row
+    const gb = await mv.locator('#p-item .h-grip[data-id="cold"]').boundingBox();
+    const tb = await mv.locator('#p-item .srow[data-s="1"][data-r="2"]').boundingBox();
+    await mv.mouse.move(gb.x + gb.width / 2, gb.y + gb.height / 2);
+    await mv.mouse.down();
+    await mv.mouse.move(gb.x + 20, gb.y + 30, { steps: 4 });
+    await mv.mouse.move(tb.x + tb.width * 0.7, tb.y + tb.height / 2, { steps: 8 });
+    assert.equal(await mv.locator('#p-item .srow.drop-over').getAttribute('data-r'), '2', 'the row under the pointer lights up');
+    await mv.mouse.up();
+    assert.match(await mv.locator('#toast').innerText(), /^Cold Resistance now counts in place of Fire Resistance\./);
+    const fireRow = mv.locator('#p-item .srow[data-s="1"][data-r="2"]');
+    assert.match(await fireRow.innerText(), /Cold Resistance[\s\S]*In place of Fire Resistance · T4/);
+    assert.equal(await fireRow.locator('[data-act="mark"][data-v="keep"]').getAttribute('aria-pressed'), 'true', 'kept');
+    assert.notEqual(await nowTitle(), 'Make room on the suffix side', 'no room to make: the steps go on');
+    await mv.waitForTimeout(400);
+    await mv.reload();
+    assert.match(await mv.locator('#p-item .srow[data-s="1"][data-r="2"]').innerText(), /In place of Fire Resistance/, 'saved with the craft');
+    await mv.screenshot({ path: `${OUT}/dark-forge-move.png` });
+    await mv.click('#p-item [data-act="undo"]');
+    assert.equal(await nowTitle(), 'Make room on the suffix side', 'Undo takes it back');
+    // Keyboard: the grip picks it up, the rows it can go to become buttons, Escape puts it down
+    await mv.focus('#p-item .h-grip[data-id="cold"]');
+    await mv.keyboard.press('Enter');
+    assert.equal(await mv.locator('#p-item .have.drop').count(), 1);
+    assert.equal(await mv.evaluate(() => document.activeElement.getAttribute('data-act')), 'move-to', 'focus on the first row it can go to');
+    await mv.keyboard.press('Escape');
+    assert.equal(await mv.locator('#p-item .have.drop').count(), 0);
+    assert.equal(await mv.evaluate(() => document.activeElement.getAttribute('data-act')), 'move', 'focus back on the grip');
+    await mv.keyboard.press('Enter');
+    await mv.keyboard.press('Enter');
+    assert.match(await mv.locator('#p-item .srow[data-s="1"][data-r="2"]').innerText(), /In place of Fire Resistance/);
+    // Ditch puts it back as junk; Keep in a target's row keeps it in place of that target
+    await mv.click('#p-item .srow[data-s="1"][data-r="2"] [data-act="mark"][data-v="junk"]');
+    const firstRow = mv.locator('#p-item .srow[data-s="1"][data-r="0"]');
+    assert.match(await firstRow.innerText(), /Cold Resistance[\s\S]*Not wanted/);
+    await firstRow.locator('[data-act="mark"][data-v="keep"]').click();
+    assert.match(await firstRow.innerText(), /In place of Level of all Melee Skills/);
+    await mctx.close();
+  });
 
   // Import a build: a zip of .build files (the game's Build Planner), pick a step, then an item
   const { makeZip } = require('./zip.js');
-  const step = (n, label, gloves) => JSON.stringify({ author: 'Ky', link: 'https://mobalytics.gg/poe-2/builds/example', name: label + ' {' + n + '} - [0.5.5] Example Build',
+  const step = (n, label, gloves) => JSON.stringify({ author: 'Ky', link: 'https://mobalytics.gg/poe-2/builds/example', name: label + ' {' + n + '} - [1.0.1] Example Build',
     inventory_slots: [
       { inventory_id: 'Gloves1', slot_x: 0, slot_y: 0, additional_text: gloves },
       { inventory_id: 'Helm1', slot_x: 0, slot_y: 0, unique_name: "Alpha's Howl" },
       { inventory_id: 'Flask1', slot_x: 0, slot_y: 0, additional_text: 'Ultimate Mana Flask' }] });
   const BUILD_ZIP = makeZip([
     { name: 'Act 1 {1}.build', data: step(1, 'Act 1', 'Rope Cuffs\n1. +40 to maximum Life') },
-    { name: 'Endgame Step 1 {2}.build', data: step(2, 'Endgame Step 1', 'Runeforged Blacksteel Gauntlets\n1. +190 to maximum Life\n2. +105 to maximum Mana\n3. +41% to Fire Resistance\n4. 25% increased Critical Damage Bonus\n\nA note from the author') }]);
-  for (const vp of [{ width: 1440, height: 1000, name: 'dark' }, { width: 400, height: 860, name: 'phone', touch: true }]) {
+    { name: 'Endgame Step 1 {2}.build', data: step(2, 'Endgame Step 1', 'Runeforged Blacksteel Gauntlets\n1. +190 to maximum Life\n2. +105 to maximum Mana\n3. +41% to Fire Resistance\n4. 31% increased Critical Hit Chance\n\nA note from the author') }]);
+  for (const vp of [{ width: 1440, height: 1000, name: 'dark' }, { width: 400, height: 860, name: 'phone', touch: true }]) job('build ' + vp.name, async () => {
     const bctx = await browser.newContext({ viewport: { width: vp.width, height: vp.height }, colorScheme: 'dark', hasTouch: !!vp.touch, isMobile: !!vp.touch });
     const bp = await bctx.newPage();
     bp.on('pageerror', (e) => errors.push('build ' + vp.name + ': ' + e.message));
     await bp.goto(URL + '#design');
     await bp.click('[data-act="bld-open"]');
     assert.equal(await bp.locator('#bld-file').count(), 1, 'a file picker');
-    await bp.setInputFiles('#bld-file', { name: '0.5.5_Example_Build.zip', mimeType: 'application/zip', buffer: BUILD_ZIP });
+    await bp.setInputFiles('#bld-file', { name: '1.0.1_Example_Build.zip', mimeType: 'application/zip', buffer: BUILD_ZIP });
     await bp.waitForSelector('.bld-steps');
-    await bp.waitForFunction(() => /^Added 0\.5\.5 Example Build: 2 steps\./.test(document.getElementById('bld-msg').textContent));
+    await bp.waitForFunction(() => /^Added 1\.0\.1 Example Build: 2 steps\./.test(document.getElementById('bld-msg').textContent));
     assert.deepEqual(await bp.locator('.bld-steps button').allInnerTexts(), ['Act 1', 'Endgame Step 1']);
     assert.equal(await bp.locator('.bld-steps [aria-pressed="true"]').innerText(), 'Endgame Step 1', 'the last step first');
     const gloves = bp.locator('.bld-it', { hasText: 'Gloves' });
@@ -653,7 +674,7 @@ async function addTarget(page, side, i, query, famText) {
     assert.match(await bp.locator('.bld-items').innerText(), /Rope Cuffs/);
     // another step file of the same guide joins this build; another guide is a second build
     await bp.setInputFiles('#bld-file', { name: 'Endgame Step 2 {3}.build', mimeType: 'application/octet-stream', buffer: Buffer.from(step(3, 'Endgame Step 2', 'Sirenscale Gloves\n+100 to maximum Life')) });
-    await bp.waitForFunction(() => /^Added Endgame Step 2 to 0\.5\.5 Example Build \(3 steps in all\)\.$/.test(document.getElementById('bld-msg').textContent));
+    await bp.waitForFunction(() => /^Added Endgame Step 2 to 1\.0\.1 Example Build \(3 steps in all\)\.$/.test(document.getElementById('bld-msg').textContent));
     assert.deepEqual(await bp.locator('.bld-steps button').allInnerTexts(), ['Act 1', 'Endgame Step 1', 'Endgame Step 2']);
     assert.equal(await bp.locator('.bld-steps [aria-pressed="true"]').innerText(), 'Endgame Step 2', 'the step just opened is shown');
     await bp.setInputFiles('#bld-file', { name: 'other.build', mimeType: 'application/octet-stream', buffer: Buffer.from(JSON.stringify({ author: 'Someone Else With A Long Name', name: 'A much longer guide title for the select {1} - Another guide with a long title',
@@ -665,7 +686,7 @@ async function addTarget(page, side, i, query, famText) {
     await bp.waitForFunction(() => /^Added Another guide with a long title: 1 step\./.test(document.getElementById('bld-msg').textContent));
     const msgBox = await bp.locator('#bld-msg').boundingBox();
     assert.ok(msgBox && msgBox.y + msgBox.height <= vp.height, 'the message is in view');
-    await bp.selectOption('#bld-pick', { label: '0.5.5 Example Build' });
+    await bp.selectOption('#bld-pick', { label: '1.0.1 Example Build' });
     await bp.click('[data-act="bld-del"]');
     await bp.click('[data-act="bld-del-yes"]');
     assert.equal(await bp.locator('.bld-steps').count(), 0, 'removed');
@@ -690,10 +711,10 @@ async function addTarget(page, side, i, query, famText) {
       assert.ok(res.ms < 3000, 'stopped early (' + Math.round(res.ms) + ' ms)');
     }
     await bctx.close();
-  }
+  });
 
   // What's new: the version in the header opens what each version added, newest first; a dot says there's something unread
-  for (const vp of [{ width: 1440, height: 1000, name: 'dark' }, { width: 400, height: 860, name: 'phone', touch: true }]) {
+  for (const vp of [{ width: 1440, height: 1000, name: 'dark' }, { width: 400, height: 860, name: 'phone', touch: true }]) job('news ' + vp.name, async () => {
     const nctx = await browser.newContext({ viewport: { width: vp.width, height: vp.height }, colorScheme: 'dark', hasTouch: !!vp.touch, isMobile: !!vp.touch });
     await nctx.addInitScript(() => { if (!sessionStorage.getItem('seeded')) { localStorage.setItem('poe2-crafting-playbook-seen', '12'); sessionStorage.setItem('seeded', '1'); } });
     const np = await nctx.newPage();
@@ -706,7 +727,7 @@ async function addTarget(page, side, i, query, famText) {
     const ver = JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'package.json'), 'utf8')).appVersion;
     assert.match(rows[0], new RegExp('^V' + ver + '\\b'), 'the newest first');
     assert.ok(rows.some((r) => /^V7–V9/.test(r)), 'a feature built over several versions is one line');
-    assert.equal(await np.locator('.news .news-new').count(), ver - 12, 'New on what came after V12');
+    assert.equal(await np.locator('.news .news-new').count(), CHANGES.filter((x) => x.v[1] > 12).length, 'New on what came after V12');
     const [sw, w] = await np.evaluate(() => [document.documentElement.scrollWidth, window.innerWidth]);
     assert.ok(sw <= w, 'no sideways scroll with What’s new open');
     await np.screenshot({ path: `${OUT}/${vp.name}-news.png` });
@@ -717,9 +738,100 @@ async function addTarget(page, side, i, query, famText) {
     await np.reload();
     assert.ok(await np.locator('.brand-v .bv-dot').isHidden(), 'still read after a reload');
     await nctx.close();
-  }
+  });
 
+  // 1.0's ring mods: the Genesis Tree's caster mods in the picker, and a plan that starts from a ring that has them
+  job('ring', async () => {
+    const rctx = await browser.newContext({ viewport: { width: 1440, height: 1000 }, colorScheme: 'dark' });
+    const r = await rctx.newPage();
+    r.on('pageerror', (e) => errors.push('ring: ' + e.message));
+    await r.goto(URL + '#design');
+    await r.locator('#rail .slot', { hasText: /^Ring/ }).click();
+    const pick = async (s, i, q, t) => {
+      await r.click(`[data-act="d-pick"][data-s="${s}"][data-i="${i}"]`);
+      await r.fill('#pk-q', q);
+      const fam = r.locator('.fam', { hasText: t }).first();
+      assert.equal(await fam.locator('.tag.tree').innerText(), 'Genesis Tree', t + ' says where it comes from');
+      if (i === 0 && s === 0) await r.screenshot({ path: `${OUT}/dark-ring-picker.png` });
+      await fam.locator('.fam-main').click();
+      await r.waitForSelector('#picker', { state: 'hidden' });
+    };
+    await pick(0, 0, 'spell damage', '% increased Spell Damage');
+    await pick(0, 1, 'mana cost', 'Mana Cost Efficiency of Spells');
+    await pick(1, 0, 'level of all spell', '+1 to Level of all Spell Skills');
+    assert.deepEqual(await r.locator('.box:not(.empty) .box-text').allInnerTexts(), ['(35–39)% increased Spell Damage', '(23–26)% increased Mana Cost Efficiency of Spells', '+1 to Level of all Spell Skills']);
+    await addTarget(r, 1, 1, 'fire resistance', 'to Fire Resistance');
+    assert.match(await r.locator('#d-route').innerText(), /Genesis Tree · on the ring you start from/);
+    await r.screenshot({ path: `${OUT}/dark-ring.png`, fullPage: true });
+    await r.click('[data-act="to-plan"]');
+    assert.match(await r.locator('.st.next h4').first().innerText(), /Get a ring from the Genesis Tree/);
+    await r.click('#p-item [data-act="rarity"][data-v="rare"]');
+    await r.click('#p-item [data-act="suggest"]');
+    assert.match(await r.locator('.st.now .card h3').innerText(), /^Buy a rare Prismatic Ring/);
+    await r.click('[data-act="buy-done"]');
+    assert.doesNotMatch(await r.locator('.st.now .card').innerText(), /new base costs less/, 'a ring from the tree isn’t a cheap base');
+    await r.click('.steps-tools [data-act="shop"]');
+    await r.check('[data-act="shop-prices"]');
+    await r.waitForSelector('#p-cost-body[aria-busy="false"]');
+    await r.screenshot({ path: `${OUT}/dark-ring-forge.png`, fullPage: true });
+    // the four new weapon slots are there, each with a base
+    await r.click('.tabs [data-go="design"]');
+    for (const name of ['One Hand Sword', 'Two Hand Sword', 'Dagger', 'Trap']) {
+      await r.locator('#rail .slot', { hasText: name }).click();
+      assert.ok((await r.locator('.bp-name').innerText()).length > 2, name);
+      assert.ok(await r.locator('#d-item [data-act="d-pick"]').count() >= 4, name + ' has its boxes');
+    }
+    await rctx.close();
+  });
+
+  // A save made by V15 (patch 0.5.5) in a real browser: every craft comes along, and each says what the patch changed on it
+  job('old save', async () => {
+    const SAVE = fs.readFileSync(path.join(__dirname, 'v15-save.json'), 'utf8');
+    const octx = await browser.newContext({ viewport: { width: 1440, height: 1000 }, colorScheme: 'dark' });
+    await octx.addInitScript((st) => { if (!sessionStorage.getItem('seeded')) { localStorage.setItem('poe2-crafting-playbook-app-v2', st); localStorage.setItem('poe2-crafting-playbook-seen', '15'); sessionStorage.setItem('seeded', '1'); } }, SAVE);
+    const o = await octx.newPage();
+    o.on('pageerror', (e) => errors.push('old save: ' + e.message));
+    await o.goto(URL);
+    assert.equal(await o.evaluate(() => window.App.get().league), 'sc', 'a league that ended reads as the current one');
+    assert.ok(await o.locator('.brand-v .bv-dot').isVisible(), 'something new to read');
+    const open = async (id) => {
+      await o.click('#crafts-open');
+      await o.locator(`#drawer [data-act="dr-open"][data-id="${id}"]`).first().click();
+      await o.click('.tabs [data-go="design"]');
+    };
+    await o.click('#crafts-open');
+    assert.equal(await o.locator('#drawer .craft').count(), 9, 'all nine');
+    await o.screenshot({ path: `${OUT}/dark-old-save.png` });
+    const names = (await o.locator('#drawer .craft .cn').allInnerTexts()).join('\n');
+    for (const n of ['Premium Runeforged boots', 'Spirit Walker fast spear', 'Gemling crossbow', 'Cold caster staff']) assert.ok(names.includes(n), n + ' keeps its name');
+    await o.keyboard.press('Escape');
+    // the craft under way keeps its item and its steps
+    assert.match(await o.locator('.old-info').innerText(), /Updated for patch 1\.0[\s\S]*Now at the nearest tier: .*Critical Damage Bonus/);
+    await o.click('.tabs [data-go="plan"]');
+    assert.equal(await o.locator('#p-item .have:not(.empty)').count(), 5);
+    assert.ok(await o.locator('.st.done:not(.setup-done)').count() >= 1, 'its recorded steps');
+    // a renamed base, a reworked mod, and one that is gone
+    await open('body');
+    assert.equal(await o.locator('.bp-name').textContent(), 'Umbral Garb');
+    await open('xbow');
+    assert.ok((await o.locator('.box:not(.empty) .box-text').allInnerTexts()).includes('(57–66)% increased Critical Hit Chance'), 'its critical hit chance, as weapons have it now');
+    assert.equal(await o.locator('.box:not(.empty)').count(), 6);
+    await open('staff');
+    assert.match(await o.locator('.old-info').innerText(), /Taken off, since it doesn’t roll here any more: Cold Damage\./);
+    // saved again, it doesn't say so twice
+    await o.waitForTimeout(400);
+    await o.click('.tabs [data-go="plan"]');
+    await o.click('.tabs [data-go="design"]');
+    await octx.close();
+  });
+
+  const failed = [];
+  await Promise.all([0, 1, 2, 3].map(async () => {
+    while (jobs.length) { const [name, fn] = jobs.shift(); try { await fn(); } catch (e) { failed.push(name + ': ' + (e.stack || e)); } }
+  }));
   await browser.close();
+  server.close();
+  if (failed.length) { console.error(failed.join('\n\n')); process.exit(1); }
   if (errors.length) { console.error(errors.join('\n')); process.exit(1); }
   console.log('e2e passed. Screenshots in tests/shots/');
 })().catch((e) => { console.error(e); process.exit(1); });

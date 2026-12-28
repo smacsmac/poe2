@@ -207,15 +207,13 @@
     [0, 1].forEach(function (s) {
       (t[s] || []).forEach(function (x) {
         if (!x || typeof x.k !== 'string') { out[s].push(null); return; }
-        var mi = IDX[x.k], side = s, opts;
-        if (mi === undefined) {
+        var mi = IDX[x.k], side = s, opts = mi === undefined ? [] : E.tierOptions(cat, famOf(mi));
+        if (!opts.length) {
           var now = E.successor(cat, x.k);
-          if (!now) { out[s].push(null); old.off.push(E.goneName(x.k) || 'a mod the app doesn’t know any more'); return; }
+          if (!now) { out[s].push(null); old.off.push(mi !== undefined ? E.famName(famOf(mi)) : E.goneName(x.k) || 'a mod the app doesn’t know any more'); return; }
           mi = now.mi; side = now.s;
           old.now.push(E.famName(famOf(mi)));
         } else {
-          opts = E.tierOptions(cat, famOf(mi));
-          if (!opts.length) { out[s].push(null); old.off.push(E.famName(famOf(mi))); return; }
           if (!opts.some(function (o) { return o.mi === mi; })) {
             var had = MODS[mi].l;
             mi = opts.slice().sort(function (a, b) { return Math.abs(a.l - had) - Math.abs(b.l - had); })[0].mi;
@@ -1244,7 +1242,7 @@
     var rar = c.st.rarity, tree = E.limits(designOf(c)).tree.length > 0;
     var b1 = '<p class="sm">Pick the item you have, or the one you’ll buy (step 2 can suggest it). The steps below follow your choice.</p>' +
       '<div class="pick3" role="group" aria-label="Item to start with">' + ['none', 'magic', 'rare'].map(function (v) {
-        return '<button type="button" data-act="rarity" data-v="' + v + '" aria-pressed="' + (!!(c.su & 1) && rar === v) + '"><b>' + rarHTML(v) + '</b><small>' + RAR_SUB[v] + '</small></button>';
+        return '<button type="button" data-act="rarity" data-v="' + v + '" aria-pressed="' + (!!(c.su & 1) && rar === v) + '"><b>' + rarHTML(v) + '</b><small>' + (tree && v === 'rare' ? 'One from the Genesis Tree, or a craft in progress' : RAR_SUB[v]) + '</small></button>';
       }).join('') + '</div>';
     h += setupLi(1, 'What kind of item would you like to start with?', b1, stage === 1 ? 'now' : 'ok');
     var b2, s2;
@@ -3344,36 +3342,38 @@
 
   /* ---------- the Story screen: the Path of Exile 2 story at five lengths, and a fact at a time ---------- */
   var LORE_KEY = 'poe2-crafting-playbook-lore';   // { n: length picked, f: last fact shown } (an older value is just the fact)
-  /* Written from poe2wiki.net, poewiki.net and pathofexile.com and fact-checked (October 2026, patch 0.5). */
+  /* Written from poe2wiki.net, poewiki.net and pathofexile.com and fact-checked (October 2026); Acts 5 and 6 and the
+     endgame from the game's quest texts on poe2db.tw and the 1.0 patch notes (December 2026). */
   var STORY = [
     { words: 50, title: "In 50 words", paragraphs: [
       "Wraeclast is a land of exiles and fallen empires, scarred by the Beast, an ancient corrupting power.",
-      "Twenty years after an exile killed it, a new Beast grows. Escaping the gallows, you hunt it with a hooded stranger through forest, desert, jungle and islands. It ends in catastrophe; the endgame tries to undo it."
+      "Twenty years after an exile killed it, a new Beast grows. Escaping the gallows, you hunt it with a hooded stranger through forest, desert, jungle and islands to Oriath, and into the Beast’s own nightmare."
     ] },
     { words: 100, title: "In 100 words", paragraphs: [
       "Wraeclast is a ruined continent where the island of Oriath exiled its criminals. Power from the Beast, an ancient being under a mountain, destroyed the Eternal Empire, and probably the Vaal before it. In the first game, an exile killed the Beast, then fought the gods its death set free.",
       "Twenty years later, the Count of Ogham steals a Seed of Corruption, and a new Beast grows. You escape his gallows and chase it alongside a hooded stranger with secrets of his own: through a desert war, back in time to the Vaal, and to the Karui islands.",
-      "It ends in catastrophe, which the endgame tries to undo."
+      "The hunt leads to Oriath, and ends inside the Beast’s own nightmare."
     ] },
     { words: 250, title: "In 250 words", paragraphs: [
       "Wraeclast is a ruined continent where the island of Oriath used to send its criminals. The first game’s hero was one of these exiles.",
       "Under a mountain slept the Beast, the source of nearly all magic in Wraeclast. The Vaal, once the pinnacle of civilisation there, fell in a mysterious disaster linked to experiments by their queen Atziri and her thaumaturgist Doryani. The Eternal Empire that followed ended in the Cataclysm, when another thaumaturgist, Malachai, tried to seize the Beast’s power. In the first game, an exile killed the Beast, then fought the gods its death set free.",
       "Path of Exile 2 is set twenty years later. Count Geonor of Ogham steals a Seed of Corruption from a hooded stranger, and a new Beast grows. You are sentenced to hang, but your rope snaps. In Act 1 the stranger, the Hooded One, joins you, and you kill Geonor, but Oriana, who secretly controlled him, escapes with the Beast.",
       "In Act 2 you join a desert caravan against Jamanra, a long-dead leader Oriana has raised, and the Hooded One admits he is Sin, the god who created the Beast. In Act 3 you travel back in time to the Vaal and bring Doryani to the present. In Act 4 you sail to the Karui islands for the pieces of a weapon against the Beast.",
-      "In three Interludes you gather allies for an attack on Oriath, where Oriana’s cult hides the Beast. But you arrive too late: the Beast wakes and unleashes a new Cataclysm. In the endgame, guided by Doryani, you cross the Atlas of Worlds looking to undo the damage."
+      "In Act 5 you fight through Oriath, where Oriana’s cult keeps the Beast, and kill its Saviour, Lumerius. But the Beast tears Wraeclast apart again, so in Act 6 you free your friends from its dreams, defeat Oriana and slay it. In the endgame, guided by Doryani, you cross the Atlas of Worlds to cleanse what’s left."
     ] },
     { words: 500, title: "In 500 words", paragraphs: [
-      "Wraeclast, the setting of both Path of Exile games, is a ruined continent; its name is roughly Old English for “path of exile”. In the first game, the island of Oriath shipped its convicts there, and that game’s hero was one of them.",
+      "Wraeclast, the setting of both Path of Exile games, is a ruined continent; its name is roughly Old English for “path of exile”. In the first game, the island of Oriath shipped its convicts there; its hero was one of them.",
       "Under a mountain slept the Beast, the source of nearly all magic in Wraeclast. The Vaal, once the pinnacle of civilisation there, drew on its powers for corruption and sacrifice. Their last queen, Atziri, wanted to live forever and sent huge numbers of sacrifices to her thaumaturgist, Doryani. Then the Vaal fell, for reasons still unclear.",
       "Later, the Eternal Empire rose on the Vaal ruins. When another thaumaturgist, Malachai, tried to seize the Beast’s power, the Cataclysm followed, destroying the Empire and leaving Wraeclast in ruins.",
       "In the first game, an exile defeated Malachai inside the Beast, and the Beast died. Its death woke the gods it had held down, and the exile went on to fight them.",
-      "Path of Exile 2 begins twenty years later. Count Geonor of Ogham takes a Seed of Corruption from a hooded stranger. It devours one of his men and starts to grow into a new Beast, and a madness takes the Count, who hangs people for any crime.",
+      "Path of Exile 2 begins twenty years later. Count Geonor of Ogham takes a Seed of Corruption from a hooded stranger. It grows into a new Beast, and a madness takes the Count, who hangs people for any crime.",
       "In Act 1 your rope snaps on the gallows. At Clearfell, a refugee camp, a woman named Una sends you into the forest, where you find that stranger, the Hooded One, bound to a tree. Una heals him and he joins you. You kill Geonor, part wolf by now, but Oriana, who secretly controlled him, escapes with the Beast.",
-      "In Act 2 you travel with Sekhema Asala’s desert caravan. Oriana has raised Jamanra, long-dead leader of the outcast Faridun, whose army carries the Beast across the sands on the Dreadnought, a war caravan. You beat Jamanra twice and Asala beheads him, but Oriana slips away again. Then the Hooded One confesses: he is the god Sin, and he created the Beast.",
+      "In Act 2 you travel with Sekhema Asala’s desert caravan. Oriana has raised Jamanra, long-dead leader of the outcast Faridun, whose army carries the Beast across the sands. You beat Jamanra twice and Asala beheads him, but Oriana slips away again. Then the Hooded One confesses: he is the god Sin, and he created the Beast.",
       "In Act 3, hoping the ancient Vaal knew how to stop it, you head into the jungle. A time portal takes you back to the city of Utzaal at the height of Atziri’s reign. From there you fight your way to Doryani, who battles you from a giant mechanical crab. Beaten, he joins you in the present.",
       "In Act 4 you sail to the Karui islands, gathering the pieces of an ancient weapon, the Instrument of the Third Edict. Oriana’s cult, the Twilight Order, is digging there, and a traitor reveals where they keep the Beast: Oriath. The rebuilt weapon gives off corruption, and the Karui chieftain Tavakai steals it, so you fight him.",
-      "In three Interludes you gather allies for an attack on Oriath. But you arrive too late: the Beast has woken and unleashed a new Cataclysm, and the Hooded One lies in a coma. That’s where the campaign stands in patch 0.5.",
-      "In the endgame you travel the Atlas of Worlds from Doryani’s Ziggurat Refuge, looking to undo the damage. Since patch 0.5 that means finding the Precursors, who made the Third Edict: their fortress rises from the ground, and you must open its gates and disarm its weapons."
+      "In Act 5 you land in Oriath and free Cedrus, a man the Order crucified, who leads you to a hideaway. You fight your way up from the slums and kill the cult’s Saviour, Lumerius, but Oriana and the Beast remain, and Wraeclast is torn apart again.",
+      "In Act 6 you enter the dreams where the Beast holds Asala, Doryani and Tavakai, and free them. You defeat Oriana in her own dream, then slay the Beast. The Hooded One returns it to its Seed and destroys it, at the cost of his life.",
+      "In the endgame you travel the Atlas of Worlds from Doryani’s Ziggurat Refuge, cleansing the corruption that’s left and following the trail of the Precursors, who made the Third Edict."
     ] },
     { words: 1000, title: "In 1,000 words", paragraphs: [
       "Wraeclast is the continent where both Path of Exile games are set. Its name is roughly Old English for “path of exile”. Off its coast lies Oriath, a small island whose Templar rulers used to send people convicted of crimes, big or small, across the sea. The first game’s hero was one of these exiles.",
@@ -3383,18 +3383,20 @@
       "Path of Exile 2 is set about twenty years later. Oriath is thought abandoned, and Wraeclast has been free of corruption. But Count Geonor of Ogham, tempted by promises of power, plans to harness it again. Behind him stands Countess Oriana, leader of the Twilight Order, a secret cult in Oriath. It wants a “Utopia” free of Wraeclast’s gods, but it is really plotting to create a new Beast and another Cataclysm.",
       "It begins in Ogham. Geonor leads soldiers into the Grelwood, stabs a hooded stranger with a magic sword and takes a metal sphere from him. The sphere opens, and out comes the Seed of Corruption, which devours one of his men and grows. Geonor leaves the stranger magically bound to a tree and carries the creature off. A madness takes hold of him, and every crime becomes punishable by hanging.",
       "In Act 1 you are one of the condemned, but your rope snaps and you escape into the river. At Clearfell, a crowded refugee camp, a woman named Una asks you to search the forest. There you find the stranger, the Hooded One, bound to the Tree of Souls. You bring Una a ring from an ancient count’s grave, she heals him, and he joins you. In Geonor’s manor, his journal names Oriana. You kill Geonor, who fights partly as a wolf, but Oriana escapes with the Beast.",
-      "In Act 2 the trail leads east to the Vastiri desert. You drive off hyena raiders and earn passage on the Ardura Caravan, a Maraketh tribe led by Sekhema Asala. The Maraketh leave flawed newborns in the dunes, and those outcasts, the Faridun, long to come back. Oriana has won them over by raising their long-dead leader Jamanra with corruption, and his army carries the Beast across the sands on the Dreadnought, a war caravan.",
-      "Jamanra locks the Halani Gates; you and Asala open them and beat him. Aboard the Dreadnought, Jamanra cuts loose the part holding the Beast, and Oriana escapes again. You beat him a second time, and Asala beheads him. Then the Hooded One confesses: he is Sin, one of Wraeclast’s gods. “It was I who created the Beast,” he says, and stopping it is his responsibility.",
-      "At the end of Act 2, the Hooded One says the ancient Vaal knew a way to stop corruption and the Beast, so in Act 3 you head into the jungle. With Alva Valai, an explorer of Vaal descent, you power ancient machines and climb the Temple of Kopec. A time portal then sends you back to Utzaal at the height of Atziri’s reign.",
+      "In Act 2 the trail leads east to the Vastiri desert. You earn passage on the Ardura Caravan, a Maraketh tribe led by Sekhema Asala. The Maraketh leave flawed newborns in the dunes, and those outcasts, the Faridun, long to come back. Oriana has won them over by raising their long-dead leader Jamanra with corruption, and his army carries the Beast across the sands on the Dreadnought, a war caravan.",
+      "Jamanra locks the Halani Gates; you and Asala open them and beat him. Aboard the Dreadnought, Jamanra cuts loose the part holding the Beast, and Oriana escapes again. You beat him a second time, and Asala beheads him. Then the Hooded One confesses: he is Sin, one of Wraeclast’s gods. “It was I who created the Beast,” he says.",
+      "At the end of Act 2, the Hooded One says the ancient Vaal knew a way to stop corruption and the Beast, so in Act 3 you head into the jungle. With Alva Valai, an explorer of Vaal descent, you climb the Temple of Kopec, and a time portal sends you back to Utzaal at the height of Atziri’s reign.",
       "You fight through Utzaal and Aggorat to Doryani’s Black Chambers, where he climbs into a giant mechanical crab mid-fight. Beaten, he accepts that his empire will end that very day and comes with you to the present.",
       "In Act 4, Doryani helps you look for an ancient weapon against corruption, the Instrument of the Third Edict, whose pieces lie across the Karui islands. From Kingsmarch you sail to the islands on Captain Makoru’s ship and visit them in any order. On Arastas the Twilight Order is digging, and a traitor named Kanu gives away where they keep the Beast: Oriath. The Hooded One reforges the weapon, but it gives off corruption that maddens anyone nearby. The Karui chieftain Tavakai seizes it, and you fight him in three forms before the Hooded One cures him.",
-      "After Act 4, three Interludes have you gather allies before striking at Oriath. In the first, a curse of darkness lies over the town of Holten in Ogham. In the second, you help Asala in the desert when the guardians of the Sacred Water go missing, and end up fighting Azmadi, the Faridun Prince. In the third, Doryani believes some Vaal still live, sealed deep in the mountains since before their empire fell.",
-      "Then you set out for Oriath, but you are too late. The Beast has woken and unleashed a new Cataclysm, most of Wraeclast is ravaged by corruption, and the Hooded One lies in a coma. As of patch 0.5, the campaign stops there; Acts 5 and 6 are planned for the full release, version 1.0.",
-      "The endgame, played after the campaign, is its epilogue. From Doryani’s Ziggurat Refuge you travel the Atlas of Worlds, looking for a way to undo the damage. Since patch 0.5, Doryani sends you after the Precursors, the ancient makers of the Third Edict. A huge fortress rises from the ground, and you must open its gates and disarm its devastating weapons. The hardest fight waits in the Origin Tower: the Arbiter of Divinity.",
-      "Other stories run alongside. After your first Ritual (an endgame side activity), a lost spirit named Aoife appears; the King in the Mists has claimed her body. Defeating him wins it back, though freeing her turns out to be only the start. Doryani can also send you back to Atziri’s temple in the Vaal past."
+      "In Act 5 you land at Oriath’s harbour, where the island’s fleet lies broken. The Twilight Order has crucified a man named Cedrus. You free him, and he leads you to the Hideaway, your base. From there you fight through slums, cisterns and an arena, speak to the god Innocence, and reach the estate of Dominus, once High Templar. Beneath it lies the Cradle of the Nine, where the Order raised its chosen “to usher in the new tomorrow”.",
+      "In the Square of the Saviour you defeat Lumerius, the Saviour the Order was waiting for. But Oriana and the Beast remain, and Wraeclast is torn asunder once more.",
+      "Act 6 begins in what’s left. Corruption covers everything, and the Beast holds the minds of Asala, Doryani and Tavakai. You enter each one’s dream, fight the version of them you find there, and free them. Then you follow Oriana into her own dream and defeat her. Last comes the Beast, in the Nexus of Nightmare. You slay it, and the Hooded One returns it to its Seed and destroys it, at the cost of his life. Wraeclast is safe from the Beast, once and for all.",
+      "The endgame, played after the campaign, deals with what the Cataclysm left. From Doryani’s Ziggurat Refuge you travel the Atlas of Worlds, cleansing corruption. Doryani also sends you after the Precursors, the ancient makers of the Third Edict. You defeat the Arbiter of Ash in the Burning Monolith, then climb the Origin Tower, where the hardest fight waits: the Arbiter of Divinity.",
+      "Other stories run alongside. After your first Ritual (an endgame side activity), a lost spirit named Aoife appears; the King in the Mists has claimed her body. And in the Conquerors of Wraeclast league you join the mercenary Varric, build a stronghold and an army, and try to stop an ancient Blood Lord from awakening."
     ] }
   ];
-  /* Basic story facts, checked against poe2wiki.net, poewiki.net and pathofexile.com (October 2026). */
+  /* Basic story facts, checked against poe2wiki.net, poewiki.net and pathofexile.com (October 2026), and for Acts 5 and 6
+     against the quest texts on poe2db.tw (December 2026). */
   var LORE = [
     "Wraeclast is the continent where both Path of Exile games are set. It’s a cursed, hostile land: few people remain alive there, and fewer still remain sane.",
     "In the first game, the island nation of Oriath banished people it accused of crimes across the sea to Wraeclast. The heroes were those exiles, hence the name.",
@@ -3422,11 +3424,18 @@
     "Doryani was Royal Thaumaturge to the Vaal queen Atziri, leading research into corruption, immortality and even time. Act 3 sends you back in time to find him.",
     "In Act 4 you sail from Kingsmarch to Ngamakanui, the Karui islands, to find the scattered pieces of an ancient weapon that could stand against the Beast.",
     "Act 4 is non-linear: you can sail to its islands in any order, from the serene sands of Whakapanu Island to the smouldering hellscape of the Isle of Kin.",
-    "After Act 4, three Interludes have you and the Hooded One rally allies (the Ezomytes, the Maraketh and Vaal survivors) for an attack on Oriath against the Twilight Order.",
+    "Acts 5 and 6 arrived with version 1.0 in December 2026. The three Interludes that stood in for them in early access are gone.",
+    "Act 5 takes you to Oriath, the island that once shipped its convicts to Wraeclast. Its fleet now lies broken in the harbour, and the Twilight Order rules the streets.",
+    "In Act 5 you free Cedrus, a man the Twilight Order crucified at Oriath’s harbour. He leads you to the Hideaway, the act’s town.",
+    "In Act 5 you search the estate of Dominus, Oriath’s High Templar in the first game. The game says of him: “Dominus’ cruelty was only matched by his brilliance.”",
+    "In Act 6 the Beast holds Asala, Doryani and Tavakai in dreams. You enter each dream and fight the version of them you find there to set them free.",
+    "Act 6’s town is called All That Remains, and its line on the map reads “Wraeclast is torn asunder once more”.",
     "The endgame is set after a devastating cataclysm has left Wraeclast in ruin, consumed by creeping corruption. From the Ziggurat Refuge, where Doryani opens the Map Device, you set out to fight it.",
-    "Since patch 0.5, a huge Precursor Fortress rises on the Atlas, woken by an ancient protocol meant to counter the Beast. Inside, you track down the keys to its weapons and disarm them.",
+    "In the endgame Doryani sends you after the Precursors, the ancient makers of the Third Edict. The trail runs through the Burning Monolith, home of the Arbiter of Ash, to the Origin Tower and the Arbiter of Divinity.",
     "Ascendancy classes are earned in two trials: the Maraketh desert’s Trial of the Sekhemas, ending with Zarokh, the Temporal, and the Trial of Chaos, whose final foe is the Trialmaster.",
-    "Since patch 0.5, the endgame’s Ritual story has the spirit Aoife ask for help: the King in the Mists holds her body, binding her to the Wildwood, so freeing her means facing him."
+    "In the endgame’s Ritual story, the spirit Aoife asks for help: the King in the Mists holds her body, binding her to the Wildwood, so freeing her means facing him.",
+    "The Genesis Tree, where Breach’s rings and belts with caster and minion mods grow, stands in the Monastery of the Keepers. Its line on the map reads “The Dreamer guides all who listen”.",
+    "Version 1.0 added two classes: the Duelist (Knight, Master at Arms) and the Shadow (Assassin, Infiltrator)."
   ];
   var story = { n: 100, f: -1 };
   function loadStory() {

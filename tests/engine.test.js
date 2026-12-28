@@ -1168,3 +1168,161 @@ test('build files: steps with the same number or the same name are kept apart, a
   const two = BF.mergeInto(zipped, (await BF.readFiles([f('s2.build', st('Step 2', 2, { author: 'G', link: 'https://x.example/g' }))])).build, 6);
   assert.deepEqual([two.merged, two.added, two.at, two.build.title], [true, ['Step 2'], 1, 'g'], 'the zip’s title stays');
 });
+
+/* ---------- patch 1.0 ---------- */
+const FRESH = () => ({ rarity: 'none', mods: [], done: {}, skip: {} });
+/* A design from [template, tier label] pairs, a list per side. */
+function plan1(base, pre, suf, extra) {
+  const cat = E.catalog(base, 82);
+  return { cat, design: Object.assign({ cls: cat.cls, base, ilvl: 82, league: 'sc', targets: [pre.map((a) => tgt(cat, 0, a[0], a[1])), suf.map((a) => tgt(cat, 1, a[0], a[1]))] }, extra || {}) };
+}
+const have = (s, t, extra) => { n += 1; return Object.assign({ id: 'h' + n, s, mi: t.mi, mark: 'auto' }, extra || {}); };
+const line = (cat, side, tmpl) => cat.sides[side].find((F) => F.t === tmpl);
+
+test('1.0: rings and belts list the Genesis Tree’s caster and minion mods, tier by tier', () => {
+  const ring = E.catalog('Prismatic Ring', 82);
+  const tiers = (cat, s, tmpl) => { const F = line(cat, s, tmpl); assert.ok(F, 'no ' + tmpl + ' on ' + cat.base.n); assert.ok(F.gen.length && !F.rollable, tmpl + ' only comes from the tree'); return E.tierOptions(cat, F.f); };
+  const dmg = tiers(ring, 0, '#% increased Spell Damage');
+  assert.equal(dmg.length, 8);
+  assert.equal(E.modText(dmg[0].mi), '(35-39)% increased Spell Damage');
+  const mce = tiers(ring, 0, '#% increased Mana Cost Efficiency of Spells');
+  assert.equal(mce.length, 6);
+  assert.equal(E.modText(mce[0].mi), '(23-26)% increased Mana Cost Efficiency of Spells');
+  assert.equal(E.modText(tiers(ring, 1, '+# to Level of all Spell Skills')[0].mi), '+1 to Level of all Spell Skills');
+  const grown = (cat, minion) => cat.sides[0].concat(cat.sides[1]).filter((F) => F.gen.length && !!F.gen[0].minion === minion).length;
+  const belt = E.catalog('Heavy Belt', 82);
+  [ring, belt].forEach((cat) => { assert.ok(grown(cat, false) >= 5, 'caster mods on ' + cat.base.n); assert.ok(grown(cat, true) >= 5, 'minion mods on ' + cat.base.n); });
+  assert.equal(grown(E.catalog('Solar Amulet', 82), false) + grown(E.catalog('Barbed Bracers', 82), false), 0, 'only rings and belts grow on the tree');
+});
+
+test('1.0: a Genesis Tree ring starts from one that has its mods, and losing them isn’t a cheap restart', () => {
+  const { design } = plan1('Prismatic Ring', [['#% increased Spell Damage'], ['+# to maximum Life']], [['+# to Level of all Spell Skills'], ['#% increased Cast Speed']]);
+  const steps = E.plan(design, FRESH());
+  assert.equal(steps[0].key, 'tree');
+  assert.match(steps[0].how, /Only the Genesis Tree .* no currency adds them later/);
+  assert.match(steps[0].how, /Signet Wombgift/);
+  assert.equal(steps[0].project.rarity, 'rare');
+  assert.deepEqual(steps[0].project.mods.map((m) => m.mi), [design.targets[0][0].mi, design.targets[1][0].mi]);
+  // a rare without one of them can't get it any more
+  const lost = E.nextStep(design, { rarity: 'rare', mods: [have(1, design.targets[1][0])], done: {}, skip: {} });
+  assert.equal(lost.kind, 'lost');
+  assert.match(lost.title, /can’t get Spell Damage/);
+  assert.deepEqual(lost.options.map((o) => o.key), ['restart', 'settle']);
+  // junk in the way: fix the ring, don't throw it away, and never call another one cheap
+  const one = plan1('Prismatic Ring', [['+# to maximum Life'], ['+# to maximum Mana']], [['+# to Level of all Spell Skills']]).design;
+  const full = E.nextStep(one, { rarity: 'rare', mods: [have(1, one.targets[1][0]), junk(0), junk(0), junk(0)], done: {}, skip: {} });
+  assert.equal(full.kind, 'remove');
+  assert.equal(full.recommended, 'annul');
+  assert.match(full.note, /finding another ring with Level of all Spell Skills/);
+  assert.match(full.options.find((o) => o.key === 'restart').text, /another ring from the Genesis Tree/);
+  const slam = E.nextStep(one, { rarity: 'rare', mods: [have(1, one.targets[1][0])], done: {}, skip: {} });
+  assert.equal(slam.kind, 'slam');
+  assert.doesNotMatch(slam.note, /new base costs less/);
+});
+
+test('1.0: an Otherworldly mod is desecrated from an Altered Collarbone, one per item', () => {
+  const cold = 'Gain #% of Damage as Extra Cold Damage with Spells', fire = 'Gain #% of Damage as Extra Fire Damage with Spells';
+  const { design } = plan1('Prismatic Ring', [['+# to maximum Life', 'T3'], [cold]], [['+#% to Fire Resistance', 'T3']]);
+  const step = E.plan(design, FRESH()).find((s) => s.kind === 'desec');
+  assert.ok(step.mats.some((m) => m.k === 'Altered Collarbone') && step.mats.some((m) => m.k === 'o_sin_nec'));
+  assert.ok(step.odds.p > 0.02 && step.odds.p < 0.2, 'odds ' + step.odds.p);
+  const two = plan1('Prismatic Ring', [[cold], [fire]], [['+#% to Fire Resistance', 'T3']]).design;
+  assert.equal(E.limits(two).desec.length, 2);
+  assert.ok(E.plan(two, FRESH()).some((s) => s.kind === 'stop'), 'the second one has no route');
+});
+
+test('1.0: a Bloodforged mod comes from a Bloodmark, on an item with nothing Fractured', () => {
+  const { design } = plan1('Greatsword', [['#% increased Physical Damage', 'T4']], [['Your Sand Disks are Vampiric']]);
+  const steps = E.plan(design, FRESH()), blood = steps.find((s) => s.kind === 'blood');
+  assert.ok(blood, 'has the Bloodmark step');
+  assert.deepEqual(blood.mats.map((m) => m.k), ['Bloodvial of Komaki']);
+  assert.equal(blood.odds.p, 0.25, 'one of the vial’s four');
+  assert.equal(E.limits(design).blood.length, 1);
+  const T = design.targets;
+  const late = E.nextStep(design, { rarity: 'rare', mods: [have(0, T[0][0], { fract: true }), junk(1)], done: {}, skip: {} });
+  assert.equal(late.kind, 'lost');
+  assert.match(late.how, /Fractured modifier can’t be marked/);
+});
+
+test('1.0: a rune that opens up mods is socketed before the slam that needs it', () => {
+  const { design } = plan1('Barbed Bracers', [['+# to maximum Life', 'T3']], [['+# to Level of all Projectile Skills'], ['+#% to Fire Resistance', 'T3']]);
+  assert.deepEqual(E.limits(design).runes, ['Kolr\'s Hunt']);
+  const steps = E.plan(design, FRESH()), at = steps.findIndex((s) => s.key === 'rune:Kolr\'s Hunt');
+  assert.ok(at > 0 && steps[at + 1].kind === 'slam', steps.map((s) => s.key || s.kind).join(' '));
+  assert.ok(steps[at + 1].odds.p > 0);
+  // the mod is on the item already, so its rune is in: no second one
+  const on = E.plan(design, { rarity: 'rare', mods: [have(1, design.targets[1][0])], done: {}, skip: {} });
+  assert.ok(!on.some((s) => /^rune:/.test(s.key || '')));
+});
+
+test('1.0: Forgemarks are a way to make room: they reroll the junk you choose, and what lands stays', () => {
+  const { design } = plan1('Barbed Bracers', [['+# to maximum Life'], ['+# to Accuracy Rating']], [['#% increased Attack Speed'], ['+#% to Fire Resistance']]);
+  const T = design.targets, mods = [have(0, T[0][0]), have(1, T[1][0]), have(1, T[1][1]), junk(0), junk(0)];
+  const forge = E.nextStep(design, { rarity: 'rare', mods, done: {}, skip: {} }).options.find((o) => o.key === 'forge');
+  assert.deepEqual(forge.mats.map((m) => [m.k, m.q]), [['Incurable Hide', 2]], 'armour takes Hide marks, one per junk mod');
+  assert.match(forge.text, /What lands is Fractured/);
+  // an item with a Fractured mod can't be marked again
+  const again = E.nextStep(design, { rarity: 'rare', mods: mods.slice(0, 3).concat([junk(0), Object.assign(junk(0), { fract: true })]), done: {}, skip: {} });
+  assert.ok(!(again.options || []).some((o) => o.key === 'forge'));
+});
+
+test('1.0: when the base and an essence bring most mods back for little, a new base beats a dear fix', () => {
+  const SPECIALS = require('../src/specials.js'), sp = SPECIALS.list.find((x) => x.id === 'moa-sword'), cat = E.catalog(sp.base, 82);
+  const design = { cls: cat.cls, base: sp.base, ilvl: 82, league: 'sc', targets: E.specialTargets(sp).targets.map((l) => l.map((mi) => ({ f: DATA.mods[mi][1], mi, lv: DATA.mods[mi][2] }))) };
+  let st = FRESH();
+  for (let i = 0; i < 2; i++) st = E.apply(st, E.nextStep(design, st).project);
+  while (st.mods.filter((m) => m.s === 0).length < 3) st.mods.push(junk(0));
+  const step = E.nextStep(design, st);
+  assert.equal(step.kind, 'remove');
+  assert.equal(step.recommended, 'restart');
+  assert.match(step.note, /A new base gets back to 3 of your mods/);
+});
+
+test('1.0: the Perfect Essence that adds one of three attributes is a 1 in 3', () => {
+  const cat = E.catalog('Solar Amulet', 82), of3 = DATA.ess.filter((e) => e.of === 3);
+  assert.equal(of3.length, 3);
+  const mi = of3[0].m.amulet, m = DATA.mods[mi], targets = [[], []];
+  targets[m[0]].push({ f: m[1], mi, lv: m[2] });
+  const step = E.plan({ cls: 'amulet', base: cat.base.n, ilvl: 82, league: 'sc', targets }, FRESH()).find((s) => s.kind === 'craft');
+  assert.ok(Math.abs(step.odds.p - 1 / 3) < 1e-9, 'odds ' + step.odds.p);
+});
+
+test('1.0: Grasping Mail rolls the caster ring mods with ordinary currency', () => {
+  const cat = E.catalog('Grasping Mail', 82);
+  [[0, '#% increased Spell Damage'], [0, '#% increased Mana Cost Efficiency of Spells'], [1, '+# to Level of all Spell Skills']].forEach(([s, tmpl]) => {
+    const F = line(cat, s, tmpl);
+    assert.ok(F && F.rollable && F.ring, tmpl);
+  });
+});
+
+test('1.0: both leagues have prices, and an old league code reads as softcore', () => {
+  assert.ok(PRICES.exPerDiv.sc > 1 && PRICES.exPerDiv.hc > 1);
+  ['exalt', 'annul', 'divine', 'Kolr\'s Hunt', 'Altered Collarbone', 'Incurable Hide', 'Greater Essence of Haste'].forEach((k) => {
+    ['sc', 'hc'].forEach((l) => assert.ok(E.price(k, l) > 0, k + ' in ' + l));
+  });
+  assert.equal(E.price('annul', 'fr'), E.price('annul', 'sc'));
+});
+
+test('1.0: every mod and base of the last version is still there, renamed or accounted for', () => {
+  Object.entries(DATA.alias).forEach(([was, now]) => assert.ok(DATA.bases.some((b) => b.n === now), was + ' -> ' + now));
+  assert.equal(E.baseName('Devout Garb'), 'Umbral Garb');
+  assert.equal(E.baseName('Tournament Mail'), 'Tournament Mail (Lightning)', 'a name several bases share reads as one of them');
+  assert.equal(E.baseName('constructor'), null);
+  const ids = new Set(DATA.ids);
+  Object.keys(DATA.gone).forEach((id) => { assert.ok(!ids.has(id), id + ' is both here and gone'); assert.ok(E.goneName(id), id); });
+  // a mod that changed keeps its place on the item, as the nearest tier of what it is now
+  const wand = E.catalog('Attuned Wand', 82), s = E.successor(wand, 'GlobalChaosSpellGemsLevelTwoHandWeapon2');
+  assert.equal(E.modText(s.mi), '+2 to Level of all Chaos Spell Skills');
+  assert.equal(E.successor(wand, 'nothing'), null);
+});
+
+test('1.0: the new weapon slots have bases, mods and a plan', () => {
+  ['sword1', 'sword2', 'dagger', 'trap'].forEach((c) => {
+    const bases = DATA.bases.filter((b) => b.c === c);
+    assert.ok(bases.length >= 5, c + ' bases');
+    const best = bases.slice().sort((a, b) => b.lv - a.lv)[0], cat = E.catalog(best.n, 82);
+    const pick = [0, 1].map((s) => { const F = cat.sides[s].find((x) => x.rollable); return [{ f: F.f, mi: E.tierOptions(cat, F.f)[0].mi, lv: E.tierOptions(cat, F.f)[0].l }]; });
+    const steps = E.plan({ cls: c, base: best.n, ilvl: 82, league: 'sc', targets: pick }, FRESH());
+    assert.equal(steps[steps.length - 1].kind, 'done', c);
+  });
+});

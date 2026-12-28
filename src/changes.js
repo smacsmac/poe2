@@ -4,6 +4,11 @@
 window.CHANGES = [
   { v: [16, 16], t: 'Updated for **patch 1.0** (Conquerors of Wraeclast): mods, tiers, bases, odds and the crafting steps, with prices from the new league, softcore or **Hardcore**.' },
   { v: [16, 16], t: 'Rings and belts have all their mods now, including the **Genesis Tree** ones: Spell Damage, Mana Cost Efficiency of Spells, +1 to Level of all Spell Skills, minion mods and more. Tags in the mod list say how to get each one.' },
+  { v: [16, 16], t: 'The Forge knows the new ways to craft: Otherworldly mods from Altered Collarbones, Bloodmarks, the runes that open up new mods, and Forgemarks under **Make room**.' },
+  { v: [16, 16], t: 'New slots: one and two hand swords, daggers and traps.' },
+  { v: [16, 16], t: '**Special** has a new list for this league: caster and minion rings, a minion belt, swords, gloves, boots, a trap and more.' },
+  { v: [16, 16], t: '**Reference** and **Story** are up to date too, with Acts 5 and 6.' },
+  { v: [16, 16], t: 'A fresher look, with every button where it was. Your saved crafts came along, and each says what the patch changed on it.' },
   { v: [15, 15], t: 'Click the version number in the header (like you just did) to see what each version added.' },
   { v: [14, 14], t: '**Import a build** on the Design screen: open a guide’s .build file (the kind the game’s Build Planner reads) or a .zip of its steps, pick a step and an item, and its mods become your design.' },
   { v: [13, 13], t: 'In the Forge, drag a mod on your item to another row: in a target’s row it counts in place of that target. **Make room** can skip any of the targets, not only the hardest.' },
