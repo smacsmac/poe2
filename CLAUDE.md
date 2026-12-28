@@ -132,7 +132,7 @@ Removal advice: options get `cost` (per try) and `exp` (rough average spend). Th
 
 ## Publishing
 
-- Artifact: https://claude.ai/artifact/NL7gbhvtcHRBprEhoivbAg (owner: the user). From a Claude session with the Artifact tool, publish `dist/artifact.html` to that URL with `capabilities: {db: {}, user: {}}`, keep the title "PoE2 Crafting Playbook", and omit `icon`.
+- Artifact: https://claude.ai/artifact/NL7gbhvtcHRBprEhoivbAg (owner: the user). From a Claude session with the Artifact tool, publish `dist/artifact.html` to that URL with `capabilities: {db: {}, user: {}}`, keep the title "PoE2 Crafting Playbook", and omit `icon`. With the claude-artifacts tools instead, publish `docs/index.html` (they need a complete document) as `index.html` with `publish_files`, giving the slug and the live version; the title, icon and capabilities carry over. The crafts saved there are in its database (`data/users/<uid>`): try them in the new build first.
 - GitHub Pages: Settings -> Pages -> Deploy from branch `main`, folder `/docs`. Commit `docs/index.html` after building.
 
 ## Refreshing data
