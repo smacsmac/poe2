@@ -21,7 +21,9 @@
     ['Caster weapons', ['wand', 'staff', 'sceptre']],
     ['Martial weapons', ['bow', 'crossbow', 'spear', 'mace1', 'mace2', 'qstaff', 'talisman', 'sword1', 'sword2', 'dagger', 'trap']]
   ];
-  var DEFAULT_BASE = { gloves: 'Blacksteel Gauntlets', helmet: 'Gladiatorial Helm', body: 'Thane Mail', boots: 'Blacksteel Sabatons', shield: 'Golden Targe', amulet: 'Stellar Amulet', ring: 'Prismatic Ring', belt: 'Heavy Belt' };
+  // Added in V18, listed under the Special button so everything above it keeps its place
+  var GROUPS_MORE = [['Jewels, flasks and charms', ['jewel', 'flask', 'charm']]];
+  var DEFAULT_BASE = { gloves: 'Blacksteel Gauntlets', helmet: 'Gladiatorial Helm', body: 'Thane Mail', boots: 'Blacksteel Sabatons', shield: 'Golden Targe', amulet: 'Stellar Amulet', ring: 'Prismatic Ring', belt: 'Heavy Belt', jewel: 'Ruby', flask: 'Ultimate Life Flask' };
   var KIND = { base: 'Base', aug: 'Augment', regal: 'Regal', essence: 'Essence', slam: 'Exalt', sacrifice: 'Exalt', craft: 'Crafted mod', rune: 'Rune', desec: 'Desecration', blood: 'Bloodmark', remove: 'Fix', fixMagic: 'Fix', lost: 'Stuck', finish: 'Finish', stop: 'Stuck', done: 'Done' };
   var DEV = Math.random().toString(36).slice(2, 9);
   var LS = 'poe2-crafting-playbook-app-v2';
@@ -70,6 +72,9 @@
   function aboutTxt(v) { var t = est(v); return /^\d/.test(t) ? 'about ' + t : t; }
   function cap1(s) { return s.charAt(0).toUpperCase() + s.slice(1); }
   function plural(n, w, ws) { return n + ' ' + (n === 1 ? w : (ws || w + 's')); }
+  /* How old the prices are, once it matters: "", ", 5 days ago". */
+  function priceDays() { var t = Date.parse(PRICES.date); return t ? Math.floor((Date.now() - t) / 864e5) : 0; }
+  function priceAge() { var d = priceDays(); return d > 2 ? ', ' + d + ' days ago' : ''; }
   function ago(t) {
     var s = Math.max(0, (Date.now() - t) / 1000);
     if (s < 60) return 'just now';
@@ -112,24 +117,43 @@
   }
   function blankCraft(cls, base) {
     cls = cls || 'gloves';
-    var c = { id: newId(), cls: cls, base: base || defaultBase(cls), ilvl: 82, runeforge: cls === 'gloves', astrid: false, targets: [[], []], st: null, planSt: null, hist: [], stale: false, su: 0, at: Date.now(), dev: DEV };
+    var c = { id: newId(), cls: cls, base: base || defaultBase(cls), ilvl: 82, runeforge: cls === 'gloves', astrid: false, serle: false, targets: [[], []], st: null, planSt: null, hist: [], stale: false, su: 0, at: Date.now(), dev: DEV };
     fitTargets(c);
     return c;
   }
   function cur() { return app.crafts[app.curId]; }
   function catOf(c) { return E.catalog(c.base, c.ilvl); }
+  function socketed(c) { return E.socketable(E.BASE[c.base]); }
+  /* How many boxes each side has: what the base holds, and one more suffix with Serle's Triumph. */
+  function capsOf(c) { return E.capsOf({ base: c.base, ilvl: c.ilvl, serle: !!c.serle, targets: c.targets }); }
+  function magicOnly(c) { return !!CLS[c.cls].mg; }
+  function rarities(c) { return magicOnly(c) ? ['none', 'magic'] : ['none', 'magic', 'rare']; }
+  /* As many boxes as the design has room for: empty ones are added at the end and taken away first. Returns the names
+     of the targets that lost their box (the rune turned off, or a jewel's "+1 Suffix Modifier" taken out). */
+  function refit(c) {
+    var off = [];
+    for (var again = true; again;) {
+      again = false;
+      var caps = capsOf(c);
+      [0, 1].forEach(function (s) {
+        var t = c.targets[s];
+        while (t.length < caps[s]) t.push(null);
+        while (t.length > caps[s]) {
+          var i = t.map(function (x) { return !x; }).lastIndexOf(true);
+          if (i < 0) { i = t.length - 1; off.push(E.famName(famOf(t[i].mi))); again = true; }
+          t.splice(i, 1);
+        }
+      });
+    }
+    return off;
+  }
   function fitTargets(c) {
-    var cat = catOf(c);
-    [0, 1].forEach(function (s) {
-      var t = (c.targets[s] || []).filter(Boolean);
-      var out = [];
-      for (var i = 0; i < cat.caps[s]; i++) out.push(t[i] || null);
-      c.targets[s] = out;
-    });
+    [0, 1].forEach(function (s) { c.targets[s] = (c.targets[s] || []).filter(Boolean); });
+    return refit(c);
   }
   function designOf(c) {
     return {
-      cls: c.cls, base: c.base, ilvl: c.ilvl, runeforge: !!c.runeforge, astrid: !!c.astrid, league: app.league,
+      cls: c.cls, base: c.base, ilvl: c.ilvl, runeforge: !!c.runeforge, astrid: !!c.astrid, serle: !!c.serle, league: app.league,
       targets: c.targets.map(function (side) {
         return side.map(function (t) { return t ? { f: famOf(t.mi), mi: t.mi, lv: MODS[t.mi].l } : null; });
       })
@@ -192,11 +216,11 @@
     var meta = { hdrop: c.hdrop || 0, h0: c.h0 || null, hs: c.hs ? clone(c.hs) : null, c: c };
     var hist = trimHist(c.hist.map(function (h) { return Object.assign({}, h); }), 40, meta);
     return JSON.parse(JSON.stringify({
-      v: 2, id: c.id, cls: c.cls, base: c.base, ilvl: c.ilvl, rf: !!c.runeforge, as: c.astrid ? 1 : undefined,
+      v: 2, id: c.id, cls: c.cls, base: c.base, ilvl: c.ilvl, rf: !!c.runeforge, as: c.astrid ? 1 : undefined, se: c.serle ? 1 : undefined,
       t: c.targets.map(function (side) { return side.map(function (t) { return t ? { k: DATA.ids[t.mi] } : null; }); }),
       st: packSt(c.st), ps: packSt(c.planSt), sl: !!c.stale,
       h: hist.map(function (h) {
-        return { t: h.t, o: h.o, e: h.e ? 1 : 0, st: packSt(h.st), ps: packSt(h.ps), sl: false, a: h.as === undefined ? undefined : (h.as ? 1 : 0), u: h.su,
+        return { t: h.t, o: h.o, e: h.e ? 1 : 0, st: packSt(h.st), ps: packSt(h.ps), sl: false, a: h.as === undefined ? undefined : (h.as ? 1 : 0), z: h.se === undefined ? undefined : (h.se ? 1 : 0), u: h.su,
           sp: Array.isArray(h.sp) ? h.sp : undefined, b: h.b ? 1 : undefined, y: h.bu ? 1 : undefined, buy: h.buy ? 1 : undefined };
       }),
       su: c.su | 0, bu: c.bu ? 1 : undefined, sx: c.spc || undefined, nm: c.name || undefined, na: c.name && c.nameAuto ? 1 : undefined, g: c.got && Object.keys(c.got).length ? Object.keys(c.got) : undefined,
@@ -212,7 +236,7 @@
   }
   /* A saved design's targets on this base now. A mod a patch took out becomes the one that replaced it, one that lost its
      tier the nearest tier, and one that can't be on the base any more goes; `old` collects the names. */
-  function savedTargets(t, cat, old) {
+  function savedTargets(t, cat, old, o) {
     var out = [[], []];
     [0, 1].forEach(function (s) {
       (t[s] || []).forEach(function (x) {
@@ -235,10 +259,11 @@
       });
     });
     // no more than the base holds: what doesn't fit is said, not lost in silence
+    var caps = E.capsOf({ base: o.base, ilvl: o.ilvl, serle: o.serle, targets: out });
     return out.map(function (list, s) {
-      var real = list.filter(Boolean), over = real.slice(cat.caps[s]);
+      var real = list.filter(Boolean), over = real.slice(caps[s]);
       over.forEach(function (x) { old.off.push(E.famName(famOf(x.mi))); });
-      return over.length ? real.slice(0, cat.caps[s]) : list;
+      return over.length ? real.slice(0, caps[s]) : list;
     });
   }
   function unpackCraft(o) {
@@ -247,12 +272,13 @@
     var bn = E.baseName(o.base), base = bn && E.BASE[bn].c === o.cls ? bn : defaultBase(o.cls);
     var ilvl = Math.max(1, Math.min(100, o.ilvl || 82)), cat = E.catalog(base, ilvl), old = { base: bn ? null : o.base || null, was: base === bn && bn !== o.base ? o.base : null, off: [], now: [] };
     var c = {
-      id: o.id, cls: o.cls, base: base, ilvl: ilvl, runeforge: !!o.rf, astrid: !!o.as,
-      targets: savedTargets(o.t || [], cat, old),
+      id: o.id, cls: o.cls, base: base, ilvl: ilvl, runeforge: !!o.rf, astrid: !!o.as, serle: !!o.se,
+      targets: savedTargets(o.t || [], cat, old, { base: base, ilvl: ilvl, serle: !!o.se }),
       st: unpackSt(o.st, cat), planSt: unpackSt(o.ps, cat), stale: !!o.sl,
       hist: (o.h || []).map(function (h) {
         var x = { t: h.t, o: h.o, e: !!h.e, st: unpackSt(h.st, cat), ps: unpackSt(h.ps, cat), sl: false };
         if (h.a !== undefined) x.as = !!h.a;
+        if (h.z !== undefined) x.se = !!h.z;
         if (h.u !== undefined) x.su = h.u;
         if (h.y) x.bu = true;
         if (h.buy) x.buy = 1;
@@ -290,10 +316,11 @@
   function underWay(c) { return !!c && (c.hist.length > 0 || (c.hdrop || 0) > 0 || !blankItem(c.st)); }
   function worth(c) { return !!c && (targetCount(c) > 0 || underWay(c)); }
   var saveOk = null, localDirty = false;
+  var unread = {};   // saved crafts this version can't read (made in a newer one): kept as they are, never dropped
   function saveLocal() {
     clearTimeout(localTimer); localTimer = null; localDirty = false;
     try {
-      var all = {};
+      var all = Object.assign({}, unread);
       Object.keys(app.crafts).forEach(function (id) { if (worth(app.crafts[id]) || id === app.curId) all[id] = packCraft(app.crafts[id]); });
       localStorage.setItem(LS, JSON.stringify({ cur: app.curId, league: app.league, view: app.view, crafts: all }));
       saveOk = true;
@@ -308,7 +335,11 @@
       if (!raw || typeof raw !== 'object') return;
       app.league = E.leagueOf(raw.league);   // a league of an earlier season is over: the current one
       if (raw.view === 'design' || raw.view === 'plan' || raw.view === 'ref' || raw.view === 'story') app.view = raw.view;
-      Object.keys(raw.crafts || {}).forEach(function (id) { var c = unpackCraft(raw.crafts[id]); if (c) app.crafts[id] = c; });
+      Object.keys(raw.crafts || {}).forEach(function (id) {
+        var c = null;
+        try { c = unpackCraft(raw.crafts[id]); } catch (e) { /* a damaged one doesn't take the others with it */ }
+        if (c) app.crafts[id] = c; else if (raw.crafts[id]) unread[id] = raw.crafts[id];
+      });
       if (raw.cur && app.crafts[raw.cur]) app.curId = raw.cur;
     } catch (e) { /* ignore a bad cache */ }
   }
@@ -388,7 +419,8 @@
       if (store.last[d.id] === json) return;
       var mine = app.crafts[d.id];
       if (!mine || ((body.at || 0) > mine.at && body.dev !== DEV)) {
-        var c = unpackCraft(body);
+        var c = null;
+        try { c = unpackCraft(body); } catch (e) { /* leave a damaged one where it is */ }
         if (c) { app.crafts[d.id] = c; store.last[d.id] = json; if (d.id === app.curId) curChanged = true; }
       } else if (body.at === mine.at) store.last[d.id] = json;
     });
@@ -413,8 +445,11 @@
     renderStore();
     if (curChanged) renderAll(); else renderCraftsBadge();
   }
+  var downloads = null;   // claude.ai's way to save a file, where the page may use it
+  function inClaude() { return !!window.claude && typeof window.claude.use === 'function'; }
   function initDb() {
-    if (!window.claude || typeof window.claude.use !== 'function') return;
+    if (!inClaude()) return;
+    window.claude.use('downloads').then(function (d) { downloads = d; }).catch(function () { /* no saving files here */ });
     Promise.all([window.claude.use('user'), window.claude.use('db')]).then(function (r) {
       var user = r[0], db = r[1];
       if (!user || !db) return null;
@@ -471,18 +506,20 @@
   /* ---------- design ---------- */
   function railHTML(c) {
     var h = '';
-    GROUPS.forEach(function (g) {
+    function group(g) {
       h += '<p class="rail-h">' + g[0] + '</p>';
       g[1].forEach(function (id) {
         h += '<button type="button" class="slot" data-act="cls" data-cls="' + id + '" aria-pressed="' + (c.cls === id) + '">' +
           '<svg aria-hidden="true"><use href="#i-' + id + '"/></svg><span>' + esc(CLS[id].n) + '</span></button>';
       });
-    });
+    }
+    GROUPS.forEach(group);
     // Ready-made designs for items that sell, under the slots
     if (SPECIALS.length) {
       h += '<p class="rail-h">Ideas</p><button type="button" class="slot special" data-act="sp-open" aria-haspopup="dialog">' +
         '<svg aria-hidden="true"><use href="#u-spark"/></svg><span>Special</span></button>';
     }
+    GROUPS_MORE.forEach(group);
     return h;
   }
   function renderRail() {
@@ -532,8 +569,16 @@
       if (w.AttackRateBase) parts.push('Attacks/s <b>' + w.AttackRateBase + '</b>');
       if (w.CritChanceBase) parts.push('Crit <b>' + w.CritChanceBase + '%</b>');
     }
+    var fl = b.fl || b.ch;
+    if (fl) {
+      if (fl.life) parts.push('Recovers <b>' + fl.life + '</b> Life');
+      if (fl.mana) parts.push('Recovers <b>' + fl.mana + '</b> Mana');
+      if (fl.duration) parts.push((fl.life || fl.mana ? 'over' : 'Lasts') + ' <b>' + fl.duration + '</b> s');
+      parts.push('Uses <b>' + fl.chargesUsed + '</b> of <b>' + fl.chargesMax + '</b> charges');
+    }
     var lines = [];
     if (parts.length) lines.push('<p class="props">' + parts.join(' · ') + '</p>');
+    if (fl && fl.buff) lines.push('<p class="props">' + modHTML(fl.buff) + '</p>');
     if (b.rf) {
       var rf = [];
       if (b.rf.Ward) rf.push('Runic Ward <b>' + b.rf.Ward + '</b>');
@@ -648,14 +693,15 @@
       '<label class="base-pick"><span class="bp-name">' + esc(c.base) + '</span><select id="d-base" aria-label="Base type">' + baseOptions(c) + '</select></label>' +
       '<p class="item-sub">' + esc(CLS[c.cls].n) + (b.sub ? ' · ' + esc(b.sub) : '') + '</p></div>';
     h += '<div class="item-body">' + baseProps(b);
-    h += '<label class="ilvl">Item level <input id="d-ilvl" type="number" inputmode="numeric" min="1" max="100" value="' + c.ilvl + '"></label>';
+    h += '<label class="ilvl">Item level <input id="d-ilvl" type="number" inputmode="numeric" min="1" max="100" value="' + c.ilvl + '">' + (cat.flat ? '<small>makes no difference on a jewel</small>' : '') + '</label>';
     var imp = implicitLines(b);
     if (imp.length) h += '<p class="implicit"><small>Implicit · comes with the base</small>' + imp.map(modHTML).join('<br>') + '</p>';
     h += '<div class="tip-rule" aria-hidden="true"><i></i></div>';
     h += '<div class="imp-row"><button type="button" class="imp-btn" data-act="bld-open">' + ico('u-file') + 'Import a build</button><button type="button" class="imp-btn" data-act="imp-open">' + ico('u-import') + 'Import an item from the game</button></div>';
+    var caps = capsOf(c);
     [0, 1].forEach(function (s) {
-      var n = cat.caps[s];
-      h += '<p class="grp">' + (s ? 'Suffixes' : 'Prefixes') + '<span>' + plural(n, 'slot') + (n !== 3 ? ' on this base' : '') + '</span></p>';
+      var n = caps[s], plus = n - (cat.magic ? n : cat.caps[s]);
+      h += '<p class="grp">' + (s ? 'Suffixes' : 'Prefixes') + '<span>' + plural(n, 'slot') + (plus > 0 ? (s && c.serle && socketed(c) ? ' with Serle’s Triumph' : ' with the +1 mod') : n !== 3 ? ' on this base' : '') + '</span></p>';
       if (!n) { h += '<p class="props">This base allows no ' + SIDE[s] + 'es.</p>'; return; }
       h += '<ol class="boxes">';
       c.targets[s].forEach(function (t, i) {
@@ -688,7 +734,7 @@
     var sp = E.special(c.base);
     if (sp.ring) {
       h += '<div class="rf-toggle rf-info">' + ico('u-list') + '<span>Rolls ring mods too' +
-        '<small>Cast speed, attack damage, elemental damage, and the Genesis Tree’s caster and minion mods too (Spell Damage, +Level of all Spell Skills, Minion Damage…), all with ordinary currency and marked “Ring mod” in the picker. It takes catalysts like a ring as well (the plan doesn’t use them yet). Grasping Mails come from the Grasping Orchid on the Genesis Tree: 60 Breach Rings make one.</small></span></div>';
+        '<small>Cast speed, attack damage, elemental damage, and the Genesis Tree’s caster and minion mods too (Spell Damage, +Level of all Spell Skills, Minion Damage…), all with ordinary currency and marked “Ring mod” in the picker. It takes catalysts like a ring as well. Grasping Mails come from the Grasping Orchid on the Genesis Tree: 60 Breach Rings make one.</small></span></div>';
     }
     if (sp.father) {
       h += '<div class="rf-toggle rf-info">' + ico('u-list') + '<span>Made at the Verisium Anvil' +
@@ -702,6 +748,9 @@
       h += '<label class="rf-toggle"><input type="checkbox" id="d-astrid"' + (c.astrid ? ' checked' : '') + '><span>Use Astrid’s Creativity' +
         '<small>A rune that lets the item hold a second crafted modifier, like two alloys or an essence and an alloy. The plan sockets it, with an Artificer’s Orb if there’s no free socket, right before the second one goes on. About ' +
         esc(fmt(E.price('Astrid\'s Creativity', app.league))) + '.</small></span></label>';
+      h += '<label class="rf-toggle"><input type="checkbox" id="d-serle"' + (c.serle ? ' checked' : '') + '><span>Use Serle’s Triumph' +
+        '<small>A rune that makes room for one more suffix: ' + (cat.caps[1] + 1) + ' instead of ' + cat.caps[1] + '. The plan sockets it, with an Artificer’s Orb if there’s no free socket, right before the last suffix goes on. It can’t be taken out again, and the item then requires level 65. About ' +
+        esc(fmt(E.price('Serle\'s Triumph', app.league))) + '.</small></span></label>';
     }
     h += '</div></article>';
     $('d-item').innerHTML = h;
@@ -728,11 +777,11 @@
       h += '</ul>';
       var cap = c.astrid && E.socketable(cat.base) ? 2 : 1;
       var craftTxt = crafted.length ? crafted.map(modHTML).join('<br>') + (cap > crafted.length ? '<small>1 free</small>' : '') : (cap > 1 ? 'Both free' : 'Free');
-      h += '<div class="slots2"><div class="slot2' + (crafted.length ? '' : ' free') + '"><span>Crafted slot' + (cap > 1 ? 's' : '') + '</span><b>' + craftTxt + '</b></div>' +
+      if (!cat.magic) h += '<div class="slots2"><div class="slot2' + (crafted.length ? '' : ' free') + '"><span>Crafted slot' + (cap > 1 ? 's' : '') + '</span><b>' + craftTxt + '</b></div>' +
         '<div class="slot2' + (desec ? '' : ' free') + '"><span>Desecration</span><b>' + (desec ? modHTML(desec) : 'Free') + '</b></div>' +
         (blood ? '<div class="slot2 wide"><span>Bloodmark</span><b>' + modHTML(blood) + '<small>comes out Fractured, so the item can’t be marked again</small></b></div>' : '') + '</div>';
       var lim = E.limits(designOf(c));
-      if (lim.sockets) warns.push('These targets need ' + plural(lim.sockets.need, 'rune') + ' in the item (' + esc(listAnd(lim.runes.concat(lim.sockets.need > lim.runes.length ? ['Astrid’s Creativity'] : []).map(quote))) + '), and ' + esc(slotNoun2(c.cls)) + ' normally ' + (/s$/.test(CLS[c.cls].n) ? 'have' : 'has') + ' ' + plural(lim.sockets.have, 'augment socket') + '. An item with an extra socket can take them.');
+      if (lim.sockets) warns.push('These targets need ' + plural(lim.sockets.need, 'rune') + ' in the item (' + esc(listAnd(lim.sockets.runes.map(quote))) + '), and ' + esc(slotNoun2(c.cls)) + ' normally ' + (/s$/.test(CLS[c.cls].n) ? 'have' : 'has') + ' ' + plural(lim.sockets.have, 'augment socket') + '. An item with an extra socket can take them.');
       var grown = {};
       lim.tree.forEach(function (x) { var o = E.tierOptions(cat, x.f).find(function (y) { return y.mi === x.mi; }); if (o) grown[o.src] = (grown[o.src] || 0) + 1; });
       Object.keys(grown).forEach(function (k) {
@@ -743,6 +792,7 @@
     var started = c.hist.length > 0 || !!(c.st && c.st.mods.length);
     h += '<button type="button" class="btn primary cta" data-act="to-plan"' + (all.length ? '' : ' disabled') + '>' + ico('u-hammer') + (started ? 'Back to the forge' : 'Craft it') + ico('u-arrow') + '</button>';
     h += copyBtn('copy-chat');
+    if (all.length) h += '<p class="trade-row wide">' + tradeDone(c, 'Look for one already made', 'quiet copy-chat') + '</p>';
     h += '</div>';
     h += '<p class="fine">Odds count every eligible tier the same, because the game data doesn’t publish spawn weights. Treat them as a guide, not a promise.</p>';
     $('d-route').innerHTML = h;
@@ -759,7 +809,7 @@
     var c = cur();
     if (c.cls === cls) return;
     if (targetCount(c) || underWay(c)) startCraftFor(cls, base);
-    else { c.cls = cls; c.base = base || defaultBase(cls); c.runeforge = cls === 'gloves'; c.astrid = false; c.name = null; c.nameAuto = false; c.spc = null; c.targets = [[], []]; fitTargets(c); touch(c); }
+    else { c.cls = cls; c.base = base || defaultBase(cls); c.runeforge = cls === 'gloves'; c.astrid = false; c.serle = false; c.name = null; c.nameAuto = false; c.spc = null; c.targets = [[], []]; fitTargets(c); touch(c); }
     renderDesign(); refreshBadges();
   }
   /* A base picked from the search. Another slot works like clicking that slot. The same slot changes this design's
@@ -953,7 +1003,7 @@
       var r = rows.find(function (x) { return !x.m && !x.t; }) || rows.find(function (x) { return !x.m; });
       if (r) r.m = m; else rows.push({ t: null, m: m });
     });
-    while (rows.length < cat.caps[s]) rows.push({ t: null, m: null });
+    for (var n = E.slotsFor(designOf(c), c.st)[s]; rows.length < n;) rows.push({ t: null, m: null });
     return rows;
   }
   /* Moving a mod to another row of its box: only a mod that isn't one of the side's targets can move (a target's own
@@ -1027,11 +1077,11 @@
     var nameCls = rar === 'rare' ? '' : rar === 'magic' ? ' magic' : ' normal';
     var h = '<article class="item" id="p-card" tabindex="-1" aria-label="Your item">';
     h += '<div class="item-head slim"><svg aria-hidden="true"><use href="#i-' + c.cls + '"/></svg>' +
-      '<p class="nm' + nameCls + '">' + esc(c.base) + '</p><p class="sb">Item level ' + c.ilvl + ' · <a href="#design" data-go="design" style="color:inherit">edit design</a></p></div>';
+      '<p class="nm' + nameCls + '">' + esc(c.base) + '</p><p class="sb">' + (flat(c) ? '' : 'Item level ' + c.ilvl + ' · ') + '<a href="#design" data-go="design" style="color:inherit">' + (flat(c) ? 'Edit' : 'edit') + ' design</a></p></div>';
     h += '<div class="item-body">';
     var canUndo = c.hist.length > 0;
     h += '<div class="rarity"><span class="vh">Rarity</span><div class="seg" role="group" aria-label="Rarity">' +
-      ['none', 'magic', 'rare'].map(function (v) { return '<button type="button" data-act="rarity" data-v="' + v + '" aria-pressed="' + (rar === v) + '">' + RAR[v] + '</button>'; }).join('') +
+      rarities(c).map(function (v) { return '<button type="button" data-act="rarity" data-v="' + v + '" aria-pressed="' + (rar === v) + '">' + RAR[v] + '</button>'; }).join('') +
       '</div><button type="button" class="tbtn sm" data-act="suggest"' + (rar === 'none' ? ' aria-disabled="true"' : '') + '>Suggest</button>' +
       '<button type="button" class="tbtn sm" data-act="start-copy">Copy targets in</button>' +
       '<button type="button" class="tbtn sm" data-act="start-blank">Clear item</button>' +
@@ -1124,6 +1174,9 @@
     h += '<p class="how">' + esc(dash(step.how)) + '</p>';
     if (step.spec) h += '<dl class="spec">' + step.spec.map(function (r) { return '<dt>' + esc(r.k) + '</dt><dd>' + esc(r.v) + '</dd>'; }).join('') + '</dl>';
     (step.warn || []).forEach(function (w) { h += '<p class="warn2">' + esc(w) + '</p>'; });
+    if (step.kind === 'base' && step.project && step.spec) {
+      h += '<p class="trade-row">' + tradeLink({ base: c.base, rarity: step.project.rarity || 'magic', ilvl: parseInt(specOf(step.spec, 'Item level'), 10) || 0, mis: realMis(step.project.mods) }, 'Search on trade') + '</p>';
+    }
     if (step.options) {
       if (chs) h += choicesSpent(K);
       h += '<p class="q">Choose how</p><div class="opts" role="radiogroup" aria-label="Ways to make room">';
@@ -1150,6 +1203,8 @@
     if (mats && mats.length) h += '<div><p class="q" style="margin-bottom:.35rem">Use</p><ul class="mats">' + mats.map(matLine).join('') + '</ul>' + perTry(mats) + '</div>';
     if (step.note) h += '<p class="note"' + (step.options ? ' id="p-note"' + (chs && cheaperThanSuggested(K.cc, recOf(step)) ? ' hidden' : '') : '') + '>' + esc(dash(step.note)) + '</p>';
     if (step.kind === 'done') {
+      var ask = tradeDone(c, 'See what others ask for one');
+      if (ask) h += '<p class="trade-row">' + ask + '</p>';
       h += '<div class="outs"><button type="button" class="out first" data-act="new-craft">' + ico('u-plus') + ' Start another craft</button><button type="button" class="out" data-act="go-design">Back to the design</button></div>';
     } else if (outs && outs.length) {
       h += '<p class="q">' + (step.kind === 'finish' ? 'When you’re done' : 'What happened?') + '</p><div class="outs">';
@@ -1252,7 +1307,7 @@
     }
     var rar = c.st.rarity, tree = E.limits(designOf(c)).tree.length > 0;
     var b1 = '<p class="sm">Pick the item you have, or the one you’ll buy (step 2 can suggest it). The steps below follow your choice.</p>' +
-      '<div class="pick3" role="group" aria-label="Item to start with">' + ['none', 'magic', 'rare'].map(function (v) {
+      '<div class="pick3" role="group" aria-label="Item to start with">' + rarities(c).map(function (v) {
         return '<button type="button" data-act="rarity" data-v="' + v + '" aria-pressed="' + (!!(c.su & 1) && rar === v) + '"><b>' + rarHTML(v) + '</b><small>' + (tree && v === 'rare' ? 'One from the Genesis Tree, or a craft in progress' : RAR_SUB[v]) + '</small></button>';
       }).join('') + '</div>';
     h += setupLi(1, 'What kind of item would you like to start with?', b1, stage === 1 ? 'now' : 'ok');
@@ -1261,7 +1316,7 @@
       b2 = '<p class="sm">Once you’ve answered step 1: fill in what’s on your item, or let Suggest do it.</p>';
       s2 = 'todo';
     } else if (rar === 'none') {
-      b2 = '<p class="sm">Nothing to fill in. Step 3 starts by getting ' + (tree ? slotNoun2(c.cls) + ' from the Genesis Tree. Already have one? Choose Rare above.' : 'a magic base. Already have one? Choose Magic or Rare above.') + '</p>';
+      b2 = '<p class="sm">Nothing to fill in. Step 3 starts by getting ' + (tree ? slotNoun2(c.cls) + ' from the Genesis Tree. Already have one? Choose Rare above.' : 'a magic ' + (magicOnly(c) ? 'one. Already have one? Choose Magic above.' : 'base. Already have one? Choose Magic or Rare above.')) + '</p>';
       s2 = 'ok';
     } else {
       b2 = '<p class="sm">' + (tree ? '<b>Suggest</b> fills in the ' + esc(CLS[c.cls].n.toLowerCase()) + ' to look for: the mods only the Genesis Tree gives.' : rar === 'magic' ? '<b>Suggest</b> fills in the magic base worth buying: your hardest targets.' : '<b>Suggest</b> fills in the item as the plan has it right after it turns rare.') +
@@ -1486,7 +1541,23 @@
   function buying(c) { return !!c.bu && !!c.st && (c.st.rarity === 'magic' || c.st.rarity === 'rare'); }
   function buyIlvl(c) {
     var b = E.nextStep(designOf(c), blankSt(c.st && c.st.skip));
-    return b.kind === 'base' && b.spec ? specOf(b.spec, 'Item level') : c.ilvl + '+';
+    return b.kind === 'base' && b.spec ? specOf(b.spec, 'Item level') : flat(c) ? '' : c.ilvl + '+';
+  }
+  /* A jewel's mods roll at any item level, so none is named to buy one. */
+  function flat(c) { return !!catOf(c).flat; }
+  function lvTxt(il, before) { return il ? before + 'item level ' + il : ''; }
+  /* The official trade site, searching for what's described. It opens in a new tab. */
+  function tradeLink(o, label, cls) {
+    var r = E.tradeSearch(Object.assign({ league: app.league }, o));
+    return '<a class="btn ' + (cls || 'small') + ' trade" href="' + esc(r.url) + '" target="_blank" rel="noopener noreferrer" title="Opens a search on pathofexile.com, prices from the league you picked at the top">' + ico('u-search') + esc(label) + '<span class="vh"> (opens the trade site in a new tab)</span></a>' +
+      (r.left.length ? '<small class="trade-left">The site has no filter for ' + esc(listAnd(r.left)) + ', so check that one yourself.</small>' : '');
+  }
+  function realMis(mods) { return mods.filter(function (m) { return m.mi !== null && m.mi !== undefined; }).map(function (m) { return m.mi; }); }
+  /* A finished item with every target, for its price: from the Design, and when the craft is done. */
+  function tradeDone(c, label, cls) {
+    var skip = (c.st && c.st.skip) || {};
+    var mis = c.targets[0].concat(c.targets[1]).filter(function (t) { return t && !skip[famOf(t.mi)]; }).map(function (t) { return t.mi; });
+    return mis.length ? tradeLink({ base: c.base, rarity: 'nonunique', mis: mis, listed: true }, label, cls) : '';
   }
   function buyModName(m, cat) {
     if (m.pseudo) return 'Any ' + SIDE[m.s] + (m.pseudo === 'any' ? ' (junk for the crafted mod to delete)' : '');
@@ -1502,7 +1573,7 @@
     var cat = catOf(c), rar = c.st.rarity;
     var h = '<div class="card buy-card"><div class="card-k"><span class="eyebrow">Now · step ' + n + ' · Base</span></div>';
     h += '<h3 tabindex="-1">Buy a <span class="rar-' + rar + '">' + rar + '</span> ' + esc(E.buyName(c.base)) + '</h3>';
-    h += '<p class="how">Look for one on trade at item level ' + esc(buyIlvl(c)) + ' with these mods. They’re what Suggest put on your item, and a higher tier is just as good.' + (E.limits(designOf(c)).tree.length ? ' Only the Genesis Tree puts them on ' + esc(slotNoun2(c.cls)) + ', so it can also be one you grew.' : '') + '</p>';
+    h += '<p class="how">Look for one on trade' + esc(lvTxt(buyIlvl(c), ' at ')) + ' with these mods. They’re what Suggest put on your item, and a higher tier is just as good.' + (E.limits(designOf(c)).tree.length ? ' Only the Genesis Tree puts them on ' + esc(slotNoun2(c.cls)) + ', so it can also be one you grew.' : '') + '</p>';
     h += '<ul class="buy-mods">' + c.st.mods.map(function (m) {
       if (m.pseudo || m.mi === null || m.mi === undefined) return '<li><span>' + esc(buyModName(m, cat)) + '</span></li>';
       var opts = E.tierOptions(cat, famOf(m.mi)).filter(function (o) { return o.kind === 'roll' || o.kind === 'tree'; });
@@ -1511,6 +1582,7 @@
       return '<li><span>' + name + '</span><label class="buy-tier"><span class="vh">Tier of ' + esc(E.famName(famOf(m.mi))) + ' you bought</span><select data-act="buy-tier" data-id="' + esc(m.id) + '">' +
         opts.map(function (o) { return '<option value="' + o.mi + '"' + (o.mi === m.mi ? ' selected' : '') + '>' + esc(o.label + (o.mi === m.mi && m.est ? ' or better' : '')) + '</option>'; }).join('') + '</select></label></li>';
     }).join('') + '</ul>';
+    h += '<p class="trade-row">' + tradeLink({ base: c.base, rarity: rar, ilvl: parseInt(buyIlvl(c), 10) || 0, mis: realMis(c.st.mods) }, 'Search on trade') + '</p>';
     h += '<p class="note">Bought one with different tiers? Set them above before you press Bought it, and the steps follow. Different mods? Change them on your item.</p>';
     if (E.special(c.base).ring) h += '<p class="note">A magic Grasping Mail can be hard to find: guides say the Grasping Orchid gives them rare and unidentified. If you end up with a rare, start again from step 1 and pick Rare.</p>';
     h += '<p class="q">When you have it</p><div class="outs"><button type="button" class="out first" data-act="buy-done">Bought it</button>' +
@@ -1585,7 +1657,7 @@
   }
   function shopRowName(r) { return r.n + (r.approx ? ' (the Anvil shows the exact amount)' : ''); }
   /* What optional items are for, in the repair kit. */
-  var OPT_NOTE = { trans: 'to roll the base yourself', gtrans: 'to roll the base yourself', ptrans: 'to roll the base yourself', aug: 'to roll the base yourself', gaug: 'to roll the base yourself', divine: 'rerolls low values at the end', artificer: 'adds sockets for runes', o_gr_ex: 'two slams at once' };
+  var OPT_NOTE = { trans: 'to roll the base yourself', gtrans: 'to roll the base yourself', ptrans: 'to roll the base yourself', aug: 'to roll the base yourself', gaug: 'to roll the base yourself', divine: 'rerolls low values at the end', artificer: 'adds sockets for runes', o_gr_ex: 'two slams at once', o_cat_ex: 'favours one type of mod, with catalyst quality on the item', bauble: 'quality at the end, priced for one' };
   function listOr(a) { return a.length < 2 ? a.join('') : a.slice(0, -1).join(', ') + ' or ' + a[a.length - 1]; }
   /* The list in two groups: essentials the steps use every time, and the repair kit (what a miss calls for, and the
      optional extras), plus misses that aren't items. Each item has a key for its tick box. */
@@ -1609,12 +1681,12 @@
     sl.optional.forEach(function (o) {
       if (seen[o.k] || byK[o.k]) return;
       byK[o.k] = 1;
-      repair.push({ key: 'r:' + o.k, n: o.n, q: 1, total: o.each, note: 'Optional' + (OPT_NOTE[o.k] ? ': ' + OPT_NOTE[o.k] : '') });
+      repair.push({ key: 'r:' + o.k, n: o.n, q: 1, total: o.each, note: 'Optional' + (OPT_NOTE[o.k] ? ': ' + OPT_NOTE[o.k] : / Catalyst$/.test(o.k) ? ': quality that raises mods of its type, priced for one' : '') });
     });
     var base = null;
-    if (sl.base && specOf(sl.base, 'From the tree')) base = { key: 'base', n: specOf(sl.base, 'Base') + ' from the Genesis Tree, item level ' + specOf(sl.base, 'Item level'), note: 'With ' + specOf(sl.base, 'From the tree') };
-    else if (sl.base) base = { key: 'base', n: 'Magic ' + specOf(sl.base, 'Base') + ', item level ' + specOf(sl.base, 'Item level'), note: 'Prefix: ' + specOf(sl.base, 'Prefix') + ' · Suffix: ' + specOf(sl.base, 'Suffix') };
-    else if (D.buy) base = { key: 'base', n: RAR[D.buy.rar] + ' ' + E.buyName(D.K.design.base) + ', item level ' + D.buy.ilvl, note: 'Prefix: ' + D.buy.pre + ' · Suffix: ' + D.buy.suf };
+    if (sl.base && specOf(sl.base, 'From the tree')) base = { key: 'base', n: specOf(sl.base, 'Base') + ' from the Genesis Tree' + lvTxt(specOf(sl.base, 'Item level'), ', '), note: 'With ' + specOf(sl.base, 'From the tree') };
+    else if (sl.base) base = { key: 'base', n: 'Magic ' + specOf(sl.base, 'Base') + lvTxt(specOf(sl.base, 'Item level'), ', '), note: 'Prefix: ' + specOf(sl.base, 'Prefix') + ' · Suffix: ' + specOf(sl.base, 'Suffix') };
+    else if (D.buy) base = { key: 'base', n: RAR[D.buy.rar] + ' ' + E.buyName(D.K.design.base) + lvTxt(D.buy.ilvl, ', '), note: 'Prefix: ' + D.buy.pre + ' · Suffix: ' + D.buy.suf };
     return { base: base, ess: ess, repair: repair, notes: notes };
   }
   function shopRow(it, px, got) {
@@ -1641,7 +1713,7 @@
         G.notes.map(function (t) { return '<p class="sm">' + esc(t) + '</p>'; }).join('') + '</div>';
     }
     if (!G.base && !G.ess.length && !G.repair.length) h += '<p class="sm">Nothing to buy until you choose how to go on: each choice on the current step says what it needs.</p>';
-    if (px) h += '<p class="sm">' + LG_NAME[app.league] + ' prices, ' + esc(PRICES.date) + '. Rough' + (app.league === 'std' ? ', and most items have no price there' : '') + '.</p><p class="shop-tot" id="shop-avg">' + shopTotal(D) + '</p>';
+    if (px) h += '<p class="sm">' + LG_NAME[app.league] + ' prices, ' + esc(PRICES.date + priceAge()) + '. ' + (priceDays() > 13 ? '<b>They may have moved since: check before a big buy.</b> ' : '') + 'Rough' + (app.league === 'std' ? ', and most items have no price there' : '') + '.</p><p class="shop-tot" id="shop-avg">' + shopTotal(D) + '</p>';
     var ticked = Object.keys(got).length;
     h += '<div class="shop-foot"><button type="button" class="btn small" data-act="shop-copy">' + ico('u-copy') + 'Copy list</button>' +
       (ticked ? '<button type="button" class="btn small quiet" data-act="shop-untick">Untick all</button>' : '') +
@@ -1657,7 +1729,7 @@
     var line = function (it) {
       return '- [' + (got[it.key] ? 'x' : ' ') + '] ' + (it.q ? it.q + ' × ' : '') + it.n + (px && it.key !== 'base' ? ': ' + (it.total === null || it.total === undefined ? 'price unknown' : fmt(it.total)) : '') + (it.note ? ' (' + it.note + ')' : '');
     };
-    L.push('Shopping list: ' + c.base + ', item level ' + c.ilvl + (px ? ' (' + LG_NAME[app.league] + ' prices, ' + PRICES.date + ', poe.ninja; rough)' : ''));
+    L.push('Shopping list: ' + c.base + lvTxt(flat(c) ? '' : c.ilvl, ', ') + (px ? ' (' + LG_NAME[app.league] + ' prices, ' + PRICES.date + priceAge() + ', poe.ninja; rough)' : ''));
     if (D.restart) L.push('The steps start again from a new base, so this list is for a fresh start.');
     if (G.base) L.push('', 'The base (buy it on trade' + (px ? ', not priced here' : '') + '):', line(G.base));
     if (G.ess.length) {
@@ -1929,6 +2001,7 @@
     if (!x) return;
     c.st = x.st; c.planSt = x.ps;
     if (x.as !== undefined) c.astrid = x.as;
+    if (x.se !== undefined) { c.serle = x.se; refit(c); }
     if (x.su !== undefined) c.su = x.su;
     c.bu = !!x.bu;
     replan(c);
@@ -1972,7 +2045,7 @@
   function suggestItem() {
     var c = cur();
     var rar = c.st && c.st.rarity;
-    if (rar !== 'magic' && rar !== 'rare') { toast('Choose Magic or Rare first, then Suggest fills in what to look for.'); return; }
+    if (rar !== 'magic' && rar !== 'rare') { toast('Choose Magic' + (magicOnly(c) ? '' : ' or Rare') + ' first, then Suggest fills in what to look for.'); return; }
     var design = designOf(c);
     var mods = E.suggest(design, rar, c.st.skip);
     if (!mods && rar === 'magic' && E.limits(design).tree.length) { toast('The Genesis Tree’s mods come on a finished ' + CLS[c.cls].n.toLowerCase() + ', not a magic one. Choose Rare, then Suggest.', 6000); return; }
@@ -1987,7 +2060,7 @@
     if (rar === 'magic') {
       var next = E.nextStep(design, { rarity: 'magic', mods: clone(mods), done: {}, skip: c.st.skip || {} });
       [0, 1].forEach(function (s) {
-        if (!catOf(c).caps[s] || mods.some(function (m) { return m.s === s; })) return;
+        if (!capsOf(c)[s] || mods.some(function (m) { return m.s === s; })) return;
         if (next.kind === 'essence' && next.project.mods[0].s === s) {
           var en = next.mats[0].n;
           msg += ' No ' + SIDE[s] + ' needed: ' + (/^[aeiou]/i.test(en) ? 'an ' : 'a ') + en + ' adds ' + E.famName(famOf(next.project.mods[0].mi)) + ' when it turns rare.';
@@ -1999,7 +2072,7 @@
   }
   function setRarity(v) {
     var c = cur();
-    if (!RAR[v]) return;
+    if (!RAR[v] || rarities(c).indexOf(v) < 0) return;
     var had = c.st ? c.st.mods.slice() : [];
     var changed = manualEdit(c, function () {
       if (c.st.rarity !== v) c.bu = false;   // a different kind of item than the one Suggest filled in
@@ -2098,7 +2171,7 @@
   function tiersHTML(cat, f, current) {
     var only = app.pk && app.pk.only;
     return '<div class="tiers">' + E.tierOptions(cat, f).filter(function (o) { return !only || o.kind === only; }).map(function (o) {
-      var lab = TIERED[o.kind] ? o.label : TIER_LAB[o.kind];
+      var lab = TIERED[o.kind] || o.label === 'Emotion' ? o.label : TIER_LAB[o.kind];
       var subl = TIERED[o.kind] ? 'lvl ' + o.l : '';
       var src = o.kind === 'roll' ? (o.ess && o.ess.length ? 'Also from ' + o.ess.join(', ') : '') : o.kind === 'essence' ? o.ess.join(', ') : o.kind === 'alloy' ? o.src
         : o.kind === 'tree' ? 'Genesis Tree · ' + o.src.toLowerCase() + ' mod' : o.kind === 'other' ? 'From an Altered Collarbone (desecration), or grown on the Genesis Tree' : o.kind === 'rune' ? 'With ' + o.src + ' socketed'
@@ -2194,6 +2267,12 @@
   function deadText(F) {
     return F.dead === 'part' ? 'Only its second line works here: this base has no Armour, Evasion or Energy Shield' : 'Does nothing here: this base has no Armour, Evasion or Energy Shield to increase';
   }
+  /* After a target or a rune changed: the boxes may be more or fewer now. */
+  function boxesChanged(c, why) {
+    var off = refit(c);
+    replan(c); touch(c); renderDesign();
+    if (off.length) toast('There’s one slot less now' + (why || '') + ', so ' + listAnd(off) + (off.length > 1 ? ' were' : ' was') + ' taken off the design.', 6500);
+  }
   function pickFlags() {
     return { fract: !!($('pk-fr') && $('pk-fr').checked), desec: !!($('pk-de') && $('pk-de').checked), crafted: !!($('pk-cr') && $('pk-cr').checked) };
   }
@@ -2203,10 +2282,8 @@
     if (p.mode === 'design') {
       var c = cur();
       c.targets[p.side][p.i] = { mi: mi };
-      replan(c);
-      touch(c);
       closePicker();
-      renderDesign();
+      boxesChanged(c);
       return;
     }
     var fl = pickFlags();
@@ -2298,7 +2375,7 @@
   }
   /* The COST section of the chat text: spent so far, if every roll lands, on average, and what drives it. */
   function costText(c, design, st, steps, n0) {
-    var L = ['', 'COST (rough: the app counts every eligible tier as equally likely; ' + LG_NAME[app.league] + ' prices from poe.ninja, ' + PRICES.date + ')'];
+    var L = ['', 'COST (rough: the app counts every eligible tier as equally likely; ' + LG_NAME[app.league] + ' prices from poe.ninja, ' + PRICES.date + priceAge() + ')'];
     var sp = spentSoFar(c), now = steps[0];
     if (sp.steps) {
       L.push((now.kind === 'done' ? 'This craft cost me ' : 'Spent so far: ') + (sp.div > 1e-9 || sp.bases || now.kind !== 'done' ? spentCore(sp) : sp.known ? 'nothing' : 'nothing the app could price') +
@@ -2335,10 +2412,11 @@
     L.push('Path of Exile 2 crafting, patch 1.0.1. This is a craft I’m working on, copied from the crafting planner app I use (PoE2 Crafting Playbook {{APP_VERSION}}). Prices are from the ' + LG_NAME[app.league] + ' league, in divines (div) and exalts (ex).');
     L.push('How to read it: T1 is a mod’s best tier. Crafted mods come from an essence or an alloy, one per item (two with the rune Astrid’s Creativity socketed). Desecrated mods come from a desecration at the Well of Souls, one per item. Fractured mods (from a Fracturing Orb, a Forgemark or a Bloodmark at the Reforging Bench) can’t be removed or changed. The app’s odds count every eligible tier as equally likely, so they’re rough.');
     L.push('', 'THE ITEM');
-    L.push(c.base + ' (' + CLS[c.cls].n + (b.sub ? ', ' + b.sub : '') + '), item level ' + c.ilvl + '.');
+    L.push(c.base + ' (' + CLS[c.cls].n + (b.sub ? ', ' + b.sub : '') + ')' + lvTxt(flat(c) ? '' : c.ilvl, ', ') + '.');
     var imp = implicitLines(b);
     if (imp.length) L.push('Implicit: ' + imp.join('; ') + '.');
-    if (cat.caps[0] !== 3 || cat.caps[1] !== 3) L.push('As a rare it can have ' + plural(cat.caps[0], 'prefix', 'prefixes') + ' and ' + plural(cat.caps[1], 'suffix', 'suffixes') + '.');
+    if (cat.magic) L.push((/s$/.test(CLS[c.cls].n) ? 'These' : 'A ' + CLS[c.cls].n.toLowerCase()) + ' can only be magic: one prefix and one suffix.');
+    else if (cat.caps[0] !== 3 || cat.caps[1] !== 3) L.push('As a rare it can have ' + plural(cat.caps[0], 'prefix', 'prefixes') + ' and ' + plural(cat.caps[1], 'suffix', 'suffixes') + '.');
     var sp = E.special(c.base);
     var lim = E.limits(design);
     if (lim.tree.length) L.push('Some mods I want (' + listAnd(lim.tree.map(function (x) { return E.famName(x.f); })) + ') only come on ' + slotNoun2(c.cls) + ' grown on Breach’s Genesis Tree, so I start from one that has them.');
@@ -2351,6 +2429,7 @@
     if (sp.father) L.push('A Runefather’s Grasping Mail is made from a Grasping Mail at the Verisium Anvil in three changes (Runeforged, Runemastered, Runefather’s), keeping its mods, so I craft the mods on a Grasping Mail first. Its only defence is Runic Ward (550 base): increased Armour, Evasion or Energy Shield does nothing on it.');
     if ((b.rf || b.rfw) && c.runeforge && !sp.father) L.push('I plan to runeforge it at the Verisium Anvil at the end.');
     if (c.astrid && E.socketable(b)) L.push('I plan to use Astrid’s Creativity so it can hold two crafted mods.');
+    if (c.serle && E.socketable(b)) L.push('I plan to use the rune Serle’s Triumph (+1 Suffix Modifier allowed), so it can hold ' + (cat.caps[1] + 1) + ' suffixes.');
 
     L.push('', 'WHAT I WANT');
     if (!targetCount(c)) L.push('No target mods chosen yet.');
@@ -2378,7 +2457,7 @@
         rows.forEach(function (r) { if (r.t && !r.m && !skip[famOf(r.t.mi)]) missing.push(E.famName(famOf(r.t.mi))); });
         if (rar === 'none') return;
         var have = rows.filter(function (r) { return r.m; });
-        L.push((s ? 'Suffixes' : 'Prefixes') + ' (' + have.length + ' of ' + (rar === 'magic' ? 1 : cat.caps[s]) + '):');
+        L.push((s ? 'Suffixes' : 'Prefixes') + ' (' + have.length + ' of ' + (rar === 'magic' ? 1 : E.slotsFor(design, c.st)[s]) + '):');
         if (!have.length) L.push('- none');
         have.forEach(function (r) { L.push('- ' + haveText(r.m, r.t, cat)); });
       });
@@ -2405,7 +2484,7 @@
       if (buy) {
         // Suggest filled in an item to buy: buying it is the next step, then the plan
         var bi = buyInfo(c);
-        L.push('', 'NEXT STEP (step ' + n + ')', buyTitle(c), 'Look for one on trade at item level ' + bi.ilvl + '. Prefix: ' + bi.pre + '. Suffix: ' + bi.suf + '. A higher tier is just as good.',
+        L.push('', 'NEXT STEP (step ' + n + ')', buyTitle(c), 'Look for one on trade' + lvTxt(bi.ilvl, ' at ') + '. Prefix: ' + bi.pre + '. Suffix: ' + bi.suf + '. A higher tier is just as good.',
           'The app then asks: Bought it (with the tiers I got) / I’ll make it myself instead');
         L.push('', 'AFTER THAT (the plan assumes each roll lands)');
         steps.forEach(function (st, i) { L.push((n + i + 1) + '. ' + stepOutline(st)); });
@@ -2454,7 +2533,7 @@
     var el = $('copybox');
     el.hidden = false;
     el.innerHTML = '<div class="modal-card copy-card" role="dialog" aria-modal="true" aria-labelledby="cb-t">' +
-      '<div class="pk-head"><div><h2 id="cb-t">' + esc(box.title || 'Copy this craft') + '</h2><p>Your browser didn’t let the app copy it. Select the text and copy it, then ' + esc(box.then || 'paste it into your chat') + '.</p></div>' +
+      '<div class="pk-head"><div><h2 id="cb-t">' + esc(box.title || 'Copy this craft') + '</h2><p>' + esc(box.lead || 'Your browser didn’t let the app copy it. Select the text and copy it, then ' + (box.then || 'paste it into your chat') + '.') + '</p></div>' +
       '<button type="button" class="x" data-act="cb-close" aria-label="Close">' + ico('u-x') + '</button></div>' +
       '<div class="cb-body"><textarea id="cb-text" readonly spellcheck="false" aria-label="' + esc(box.label || 'This craft as text') + '">' + esc(text) + '</textarea></div>' +
       '<div class="pk-foot"><button type="button" class="btn small" data-act="cb-select">Select all</button><button type="button" class="btn small quiet sp" data-act="cb-close">Close</button></div></div>';
@@ -2524,16 +2603,19 @@
       if (r.base !== c.base) h += '<p class="imp-note">Your design is for ' + esc(c.base) + '. The mods still go on your item.</p>';
       if (r.ilvl && r.ilvl !== c.ilvl) h += '<p class="imp-note">Your design uses item level ' + c.ilvl + '; this item is ' + r.ilvl + '.</p>';
     }
+    var asT = sideMis(r), serle = E.needsSerle(r.base, asT);
+    var room = E.capsOf({ base: r.base, ilvl: r.ilvl || 82, serle: serle, targets: asT.map(function (l) { return l.map(function (mi) { return { mi: mi }; }); }) });
     [0, 1].forEach(function (s) {
       var list = r.mods.filter(function (m) { return m.s === s; });
       if (!list.length) return;
       h += '<p class="imp-side">' + (s ? 'Suffixes' : 'Prefixes') + '</p><ul class="imp-mods">' + list.map(function (m, i) {
         var f = E.MODS[m.mi].f, tl = E.labelTier(cat, { f: f, mi: m.mi });
-        var extra = !have && i >= cat.caps[s] ? ' <span class="imp-x">no box left</span>' : '';
+        var extra = !have && i >= room[s] ? ' <span class="imp-x">no box left</span>' : '';
         if (m.was) extra += ' <span class="imp-was">was ' + modHTML(m.was) + '</span>';
         return '<li><span>' + modHTML(E.famName(f)) + extra + '</span><span class="imp-tier">' + esc(tl.charAt(0) !== 'T' ? tierWord(tl) : tl + (m.desec ? ' · desecrated' : m.crafted ? ' · crafted' : m.fract ? ' · fractured' : '')) + '</span></li>';
       }).join('') + '</ul>';
     });
+    if (serle) h += '<p class="imp-note">' + plural(r.mods.filter(function (m) { return m.s === 1; }).length, 'suffix', 'suffixes') + ': it holds the rune Serle’s Triumph' + (have ? '' : ', so the design plans for it') + '.</p>';
     if (!r.mods.length) h += '<p class="imp-err">' + (r.unidentified ? 'The item is unidentified: identify it first to import its mods.' : 'No mods recognised yet: only the base will be imported.') + '</p>';
     if (r.rarity === 'unique') h += '<p class="imp-note">Unique mods can’t be crafted, so only the base comes across.</p>';
     // an older item: what a patch took out or changed is said apart from what wasn't recognised
@@ -2554,18 +2636,17 @@
     c.runeforge = !!o.runeforge;
     c.astrid = !!o.astrid;
     c.spc = o.spc || null;
+    // four suffixes on a base for three: the item holds Serle's Triumph, so the design plans for it
+    c.serle = !!o.serle || E.needsSerle(o.base, o.targets);
     // a build gives the craft a name; a name typed in My crafts stays, unless the craft changes slot
     if (o.name) { c.name = String(o.name).slice(0, 60); c.nameAuto = true; }
     else if (c.nameAuto || o.cls !== prevCls) { c.name = null; c.nameAuto = false; }
-    var cat = catOf(c), extra = 0;
-    c.targets = [0, 1].map(function (s) {
-      var list = (o.targets[s] || []).map(function (mi) { return { mi: mi }; });
-      extra += Math.max(0, list.length - cat.caps[s]);
-      return list;
-    });
-    fitTargets(c);
+    c.targets = [0, 1].map(function (s) { return (o.targets[s] || []).map(function (mi) { return { mi: mi }; }); });
+    var extra = fitTargets(c).length;
     return { c: c, prev: keep ? prev : null, extra: extra };
   }
+  /* An imported item's mods as targets, by side. */
+  function sideMis(r) { return [0, 1].map(function (s) { return r.mods.filter(function (m) { return m.s === s; }).map(function (m) { return m.mi; }); }); }
   function itemMods(r) {
     return r.mods.map(function (m) {
       var x = { id: E.newId(), s: m.s, mi: m.mi, mark: 'auto' };
@@ -2594,7 +2675,7 @@
     if (impMode === 'have') { doImportHave(r); return; }
     var mine = !!($('imp-mine') && $('imp-mine').checked) && r.rarity !== 'unique';
     var d = startDesign({ cls: r.cls, base: r.base, ilvl: r.ilvl, runeforge: r.runeforged || r.cls === 'gloves',
-      targets: [0, 1].map(function (s) { return r.mods.filter(function (m) { return m.s === s; }).map(function (m) { return m.mi; }); }) });
+      targets: sideMis(r) });
     var c = d.c, prev = d.prev, keep = !!prev, extra = d.extra;
     if (mine) {
       c.st = { rarity: rarOf(r), done: r.runeforged ? { runeforge: true } : {}, skip: {}, mods: itemMods(r) };
@@ -2684,7 +2765,7 @@
     try { r = E.buildItem(it.text); } catch (e) { return { why: 'This item couldn’t be read.' }; }
     if (!r.base) {
       var what = r.baseText || 'no base';
-      return { r: r, why: /^(Flask|Charm)/.test(it.slot) ? 'Flasks and charms aren’t in the planner.' : 'Not a base the planner knows: ' + what + '.' };
+      return { r: r, why: 'Not a base the planner knows: ' + what + '.' };
     }
     return { r: r };
   }
@@ -2702,16 +2783,18 @@
       '<div class="bi-t"><span class="bi-slot">' + esc(it.label) + '</span><span class="bi-base">' + esc(name) + '</span></div>' +
       (x.why ? '' : '<button type="button" class="btn small" data-act="bld-use" data-i="' + i + '" aria-label="Craft the ' + esc(it.label.toLowerCase()) + ': ' + esc(name) + '">Craft this</button>') + '</div>';
     if (x.why) return h + '<p class="bi-why">' + esc(x.why) + '</p></li>';
-    var cat = E.catalog(r.base, 82);
+    var cat = E.catalog(r.base, 82), asT = sideMis(r), serle = E.needsSerle(r.base, asT);
+    var caps = E.capsOf({ base: r.base, ilvl: 82, serle: serle, targets: asT.map(function (l) { return l.map(function (mi) { return { mi: mi }; }); }) });
     if (r.mods.length) {
       h += '<ul class="bi-mods">' + r.mods.map(function (m, k) {
         var f = E.MODS[m.mi].f, tier = tierWord(E.labelTier(cat, { f: f, mi: m.mi }));
-        var room = r.mods.filter(function (y, j) { return j < k && y.s === m.s; }).length >= cat.caps[m.s];
+        var room = r.mods.filter(function (y, j) { return j < k && y.s === m.s; }).length >= caps[m.s];
         var v = listAnd((m.text.match(/-?\d+(?:\.\d+)?/g) || []).slice(0, 4));
         var off = m.off === 'over' ? 'asks ' + v + ', above the best roll' : m.off === 'under' ? 'asks ' + v + ', below this tier' : '';
         return '<li' + (room ? ' class="no-room"' : '') + '><span class="bi-side">' + (m.s ? 'S' : 'P') + '</span><span class="bi-m"><span class="bi-n">' + modHTML(E.famName(f)) + '</span>' +
           (room ? ' <span class="imp-x">no ' + SIDE[m.s] + ' slot left</span>' : '') + (off ? '<small>' + esc(off) + '</small>' : '') + '</span><span class="imp-tier">' + esc(tier) + '</span></li>';
       }).join('') + '</ul>';
+      if (serle) h += '<p class="bi-skip">More suffixes than the base holds: one needs the rune Serle’s Triumph.</p>';
     } else h += '<p class="bi-why">No mods listed: only the base comes across.</p>';
     if (r.skipped.length) h += '<p class="bi-skip">Left out: ' + r.skipped.map(function (t) { return '<span>' + esc(t) + '</span>'; }).join(' · ') + '</p>';
     return h + '</li>';
@@ -3001,7 +3084,7 @@
     var nSel = Object.keys(sel).length;
     var h = '<div class="dr-sel" role="region" aria-label="Selected crafts"' + (nSel ? '' : ' hidden') + '>' + (app.ui.confirmDel
       ? '<span>Delete ' + plural(nSel, 'craft') + '? This can’t be undone.</span><button type="button" class="btn small danger" data-act="dr-del-yes">Delete</button><button type="button" class="btn small quiet" data-act="dr-del-no">Keep</button>'
-      : '<span>' + nSel + ' selected</span><button type="button" class="btn small danger" data-act="dr-del">' + ico('u-trash') + 'Delete</button><button type="button" class="btn small quiet" data-act="dr-sel-none">Cancel</button>') + '</div>';
+      : '<span>' + nSel + ' selected</span><button type="button" class="btn small danger" data-act="dr-del">' + ico('u-trash') + 'Delete</button><button type="button" class="btn small quiet" data-act="dr-sel-none">Cancel</button><button type="button" class="btn small quiet" data-act="dr-save-sel">Save to a file</button>') + '</div>';
     // the bar sits at the top of the list and stays in view
     list.forEach(function (c) {
       var isCur = c.id === app.curId, x = c.spc && SPECIAL[c.spc], nm = craftName(c), ren = app.ui.drRen === c.id;
@@ -3014,6 +3097,8 @@
         (ren ? '<button type="button" class="btn small" data-act="dr-ren-ok" data-id="' + esc(c.id) + '" aria-label="Save the name">' + ico('u-check') + '</button><button type="button" class="btn small quiet" data-act="dr-ren-no" data-id="' + esc(c.id) + '" aria-label="Keep the old name">' + ico('u-x') + '</button>'
           : '<button type="button" class="btn small quiet" data-act="dr-ren" data-id="' + esc(c.id) + '" aria-label="Rename ' + esc(nm) + '" title="Rename">' + ico('u-edit') + '</button>') + '</span></div>';
     });
+    h += '<div class="dr-files"><button type="button" class="btn small quiet" data-act="dr-save-all"' + (list.some(worth) ? '' : ' disabled') + '>' + ico('u-file') + 'Save all to a file</button>' +
+      '<label class="btn small quiet bld-file">' + ico('u-import') + 'Load a file<input type="file" id="dr-file"></label><p class="fine">A file is a backup, or a way to give your crafts to a friend.</p></div>';
     var listEl = $('dr-list');
     if (listEl) listEl.innerHTML = h;
     else {
@@ -3042,6 +3127,57 @@
     app.ui.drSel = {}; app.ui.confirmDel = null;
     saveLocal(); renderDrawer('.x'); renderCraftsBadge();
     toast('Deleted ' + plural(ids.length, 'craft') + '.');
+  }
+  /* ---------- crafts in a file ---------- */
+  function saveCrafts(ids) {
+    var list = ids.map(function (id) { return app.crafts[id]; }).filter(worth);
+    if (!list.length) { toast('Nothing to save yet: these crafts are empty.'); return; }
+    var text = window.CraftFile.pack(list.map(packCraft)), n = plural(list.length, 'craft');
+    var name = 'poe2-crafts-' + new Date().toISOString().slice(0, 10) + '.json';
+    var byHand = function () { openCopyBox(text, { title: 'Save your crafts', lead: 'This page can’t save files itself. Copy this text into a new text file, and you can load that file in My crafts later.', label: 'Your crafts as text' }); };
+    if (inClaude()) {
+      if (!downloads) { byHand(); return; }
+      downloads.save({ filename: name, data: text }).then(function () { toast('Saved ' + n + ' to ' + name + '.'); }, function (e) {
+        var code = e && e.code;
+        if (code === 'declined') return;
+        if (code === 'rate_limited') toast('Wait a moment, then try again.'); else byHand();
+      });
+      return;
+    }
+    try {
+      var url = URL.createObjectURL(new Blob([text], { type: 'application/json' })), a = document.createElement('a');
+      a.href = url; a.download = name; document.body.appendChild(a); a.click(); a.remove();
+      setTimeout(function () { URL.revokeObjectURL(url); }, 10000);
+      toast('Saved ' + n + ' to ' + name + ', in your downloads.');
+    } catch (e) { byHand(); }
+  }
+  var LOAD_ERR = { json: 'That file isn’t one of the app’s craft files.', other: 'That file isn’t one of the app’s craft files.', empty: 'There are no crafts in that file.', toobig: 'That file is too big to be a craft file.' };
+  /* Adds a file's crafts to the ones here. One that's already here is left alone; one that differs from the craft it
+     was saved from comes in as a second craft, so loading a file never overwrites anything. */
+  function loadCrafts(file) {
+    if (!file) return;
+    if (file.size > window.CraftFile.LIMITS.bytes) { toast(LOAD_ERR.toobig); return; }
+    file.text().then(function (text) {
+      var r = window.CraftFile.parse(text), added = 0, had = 0, twice = 0, lost = r.bad || 0;
+      if (r.error) { toast(LOAD_ERR[r.error]); return; }
+      r.crafts.forEach(function (o) {
+        var c = null;
+        try { if (!o.id) o.id = newId(); c = unpackCraft(o); } catch (e) { /* not one the app can read */ }
+        if (!c || !worth(c)) { lost++; return; }
+        var mine = app.crafts[c.id];
+        if (mine && window.CraftFile.same(packCraft(mine), packCraft(c))) { had++; return; }
+        if (mine) { c.id = newId() + added; twice++; }
+        c.dev = DEV; c.at = c.at || Date.now();
+        app.crafts[c.id] = c; added++; queueSave(c.id);
+      });
+      if (added && !worth(cur())) {   // nothing in the open craft: show the newest one loaded
+        var newest = Object.keys(app.crafts).map(function (id) { return app.crafts[id]; }).filter(worth).sort(function (a, b) { return b.at - a.at; })[0];
+        delete app.crafts[app.curId]; app.curId = newest.id; renderAll();
+      }
+      renderDrawer('#dr-file'); renderCraftsBadge();
+      toast((added ? 'Loaded ' + plural(added, 'craft') + '.' : 'Nothing new in that file.') + (had ? ' ' + (had === 1 ? 'One was' : had + ' were') + ' already here.' : '') +
+        (twice ? ' ' + (twice === 1 ? 'One differs from the craft you have, so you now have both.' : twice + ' differ from the crafts you have, so you now have both.') : '') + (lost ? ' ' + plural(lost, 'entry', 'entries') + ' couldn’t be read.' : ''), 6500);
+    }, function () { toast('That file couldn’t be read.'); });
   }
   function newCraft() {
     var prev = cur();
@@ -3164,7 +3300,7 @@
       case 'slots-close': closeSlots(); break;
       case 'find-pick': pickFound(i); break;
       case 'd-pick': openPicker({ mode: 'design', side: s, i: i, current: c.targets[s][i] ? c.targets[s][i].mi : null }); break;
-      case 'd-clear': c.targets[s][i] = null; replan(c); touch(c); renderDesign(); break;
+      case 'd-clear': c.targets[s][i] = null; boxesChanged(c); break;
       case 'to-plan': go('plan'); break;
       case 'go-design': go('design'); break;
       case 'start-blank': startBlank(); break;
@@ -3251,6 +3387,8 @@
       case 'dr-del': app.ui.confirmDel = true; renderDrawer('[data-act="dr-del-yes"]'); break;
       case 'dr-del-no': app.ui.confirmDel = null; renderDrawer('[data-act="dr-del"]'); break;
       case 'dr-del-yes': deleteSelected(); break;
+      case 'dr-save-all': saveCrafts(Object.keys(app.crafts)); break;
+      case 'dr-save-sel': saveCrafts(Object.keys(app.ui.drSel || {})); break;
       case 'dr-sel-none': app.ui.drSel = {}; app.ui.confirmDel = null; renderDrawer('.x'); break;
       case 'dr-ren': app.ui.drRen = a.getAttribute('data-id'); renderDrawer('#dr-name'); break;
       case 'dr-ren-ok': renameDone(a.getAttribute('data-id'), true); break;
@@ -3263,6 +3401,7 @@
   // build files: the picker, the build list, and files dropped on the dialog
   document.addEventListener('change', function (e) {
     var t = e.target;
+    if (t && t.id === 'dr-file') { loadCrafts(t.files[0]); t.value = ''; return; }
     if (t && t.id === 'bld-file') { addBuildFiles(t.files); t.value = ''; return; }
     if (t && t.id === 'bld-pick') { var b = builds.find(function (x) { return x.id === t.value; }); if (b) { app.ui.bld = { id: b.id, step: buildStep(b) }; app.ui.bldDel = false; bldNote = null; renderBuilds('#bld-pick'); } }
   });
@@ -3320,11 +3459,15 @@
       var cb = $('d-astrid'); if (cb) cb.focus({ preventScroll: true });
       return;
     }
+    if (t.id === 'd-serle') {
+      c.serle = t.checked; boxesChanged(c, ' without Serle’s Triumph');
+      var sb = $('d-serle'); if (sb) sb.focus({ preventScroll: true });
+      return;
+    }
     if (t.getAttribute('data-act') === 'd-tier') {
       var s = +t.getAttribute('data-s'), i = +t.getAttribute('data-i');
       c.targets[s][i] = { mi: +t.value };
-      replan(c);
-      touch(c); renderDesign();
+      boxesChanged(c);
     }
   });
   document.addEventListener('keydown', function (e) {
@@ -3355,6 +3498,8 @@
     if (window.RefLedger) window.RefLedger.render();
     saveLocalSoon();
   }
+
+  if ($('px-age')) $('px-age').textContent = priceAge();
 
   function renderAll() {
     if (app.view === 'design') renderDesign();

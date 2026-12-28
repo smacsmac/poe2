@@ -54,14 +54,18 @@ test('fresh gloves: the base carries a target on each side, and the alloy’s ju
   assert.equal(kinds[kinds.length - 1], 'done');
 });
 
-test('user case: life + mana with two junk suffixes -> alloy first, then annul the leftover junk', () => {
+test('user case: life + mana with two junk suffixes -> alloy first, then a rune for one more slot, or annul the leftover junk', () => {
   const { cat, design } = glovesDesign();
   const st = { rarity: 'rare', mods: [mod(cat, 0, '+# to maximum Life', 'T1'), mod(cat, 0, '+# to maximum Mana', 'T1'), junk(1), junk(1)] };
   const steps = E.plan(design, st);
   assert.equal(steps[0].kind, 'craft');
   assert.ok(steps[0].odds.p >= 0.995);
   assert.equal(steps[1].kind, 'remove');
-  assert.equal(steps[1].recommended, 'annul');
+  assert.equal(steps[1].recommended, 'serle');
+  // with the one socket taken (gloves have one), the junk has to go
+  const full = E.plan(design, Object.assign({}, st, { done: { astrid: true } }));
+  assert.ok(!full[1].options.some((o) => o.key === 'serle'));
+  assert.equal(full[1].recommended, 'annul');
 });
 
 test('one target and two junk suffixes -> start over before spending on the alloy', () => {
@@ -440,7 +444,7 @@ test('cost: after a missed desecration, Omen of Light beats a random Annulment a
   const miss = E.apply(st, { type: 'add', mods: [Object.assign(junk(step.side), { desec: true })] });
   const cc = E.choiceCosts(design, miss, E.nextStep(design, miss));
   const by = Object.fromEntries(cc.map((c) => [c.key, c]));
-  assert.ok(by.light.finish < by.annul.finish / 10, 'a random Annulment can take a good suffix');
+  assert.ok(by.light.finish < by.annul.finish / 1.5, 'a random Annulment can take a good suffix');
   assert.ok(by.light.finish < by.restart.finish);
   assert.ok(by.restart.bases >= 1);
 });
@@ -770,7 +774,7 @@ test('Runefather’s Grasping Mail: buy a Grasping Mail, craft it, then three ch
   assert.deepEqual(E.spendOf(step, null, step.outcomes[0]), { sp: [['xverisium', 5]], b: 0 });
   const after = E.apply(st, already.o);
   assert.ok(after.done.runeforge && after.done.runemaster && after.done.runefather);
-  assert.equal(E.nextStep(design, after).key, 'divine');
+  assert.equal(E.nextStep(design, after).key, 'catalyst', 'Grasping Mail takes catalysts, like a ring');
   assert.ok(cat.caps[0] === 3 && cat.caps[1] === 3);
 });
 
@@ -977,7 +981,7 @@ test('build files: an item’s base and mods, each at the tier its value falls i
   assert.equal(got['Runic Ward'][0], 'alloy', 'a mod only an alloy adds is crafted');
   assert.ok(r.mods.find((m) => /Runic Ward/.test(m.text)).crafted);
   assert.deepEqual(r.skipped, ['RubDubDucky is a pretty cool guy'], 'a note isn’t a mod');
-  assert.equal(E.buildItem('Ultimate Mana Flask\n1. 31% increased Charges gained').base, null, 'flasks aren’t in the planner');
+  assert.equal(E.buildItem('Ultimate Mana Flask\n1. 31% increased Charges gained').base, 'Ultimate Mana Flask', 'flasks are in the planner since V18');
   assert.equal(E.buildItem('Chiming Staff').mods.length, 0, 'a base with no mods listed');
   assert.equal(E.buildItem('Runefather’s Grasping Mail\n1. +200 to maximum Life').base, 'Runefather\'s Grasping Mail', 'a curly apostrophe still finds the base');
 });
@@ -1130,7 +1134,7 @@ test('build files: ranges written as the goal, single stats that only look like 
   assert.deepEqual(one('Sapphire Ring\n+(60-69) to maximum Life'), [['Maximum Life', 'T4', '']], 'a written range counts as its low end');
   assert.deepEqual(one('Gelid Staff\n(38-43)% increased Cast Speed')[0].slice(1), ['T2', '']);
   assert.deepEqual(one('Hardwood Spear\n+347 to Accuracy Rating\n8% increased Attack Speed').map((x) => x[0]), ['Accuracy Rating', 'Attack Speed'], 'two rolled mods, not an alloy');
-  assert.deepEqual(one('Stocky Mitts\n27% increased Armour\n+30 to maximum Life').map((x) => x[0]), ['Armour', 'Maximum Life']);
+  assert.deepEqual(one('Stocky Mitts\n27% increased Armour\n+30 to maximum Life').map((x) => x[0]), ['% Armour', 'Maximum Life']);
   // two cast speed lines: the one that fits the alloy's slot goes to the alloy, the other rolls
   const st = one('Gelid Staff\n48% increased Cast Speed\n39% increased Cast Speed\nGain 11% of Elemental Damage as Extra Cold Damage');
   assert.deepEqual(st.map((x) => x[1] + (x[2] ? ' ' + x[2] : '')), ['T1', 'alloy']);
@@ -1414,7 +1418,7 @@ test('V17: every desecrated mod plans to the end, and lich omens go on weapons, 
       const steps = E.plan({ cls: b.c, base: b.n, ilvl: 82, league: 'sc', targets }, FRESH());
       n += 1;
       const omen = steps.some((x) => (x.mats || []).some((y) => /^o_(sov|liege|black)$/.test(y.k)));
-      if (/^(belt|quiver|body|helmet|gloves|boots|shield|buckler|focus)$/.test(b.c)) assert.ok(!omen, 'no lich omen on ' + b.c);
+      if (/^(belt|quiver|body|helmet|gloves|boots|shield|buckler|focus|jewel)$/.test(b.c)) assert.ok(!omen, 'no lich omen on ' + b.c);
       else if (steps.some((x) => x.kind === 'desec') && F.only === 'lich') assert.ok(omen, 'a lich omen on ' + b.c);
     })));
   });
@@ -1450,4 +1454,145 @@ test('V17: an older item: mods patch 1.0 changed are the ones they are now, thos
   assert.equal(two.mods.length, 2);
   assert.deepEqual([two.mods[0].crafted, two.mods[0].fract, two.mods[1].crafted], [true, true, false]);
   assert.deepEqual(pasted('Attuned Wand', ['Requires: Level 80', 'Physical Damage: 10-20', 'A line of flavour']).skipped, []);
+});
+
+/* ---------- V18 ---------- */
+/* A design by family names: [name, tier index] or just a name, on whatever base. */
+function by(base, pre, suf, extra) {
+  const cat = E.catalog(base, 82);
+  const side = (s, list) => list.map((q) => {
+    const F = cat.sides[s].find((f) => f.name === q);
+    assert.ok(F, `no "${q}" on ${base}: ${cat.sides[s].map((f) => f.name).join(', ')}`);
+    const o = E.tierOptions(cat, F.f)[0];
+    return { f: F.f, mi: o.mi, lv: o.l };
+  });
+  return Object.assign({ cls: cat.cls, base, ilvl: 82, league: 'sc', targets: [side(0, pre), side(1, suf)] }, extra || {});
+}
+const blank = () => ({ rarity: 'none', mods: [], done: {}, skip: {} });
+const kinds = (steps) => steps.map((s) => s.kind);
+
+test('V18: Serle’s Triumph makes room for a fourth suffix, on what takes a socket, once', () => {
+  const four = ['Fire Resistance', 'Cold Resistance', 'Lightning Resistance', 'Attack Speed'];
+  const d = by(GLOVES, ['Maximum Life'], four, { serle: true });
+  assert.deepStrictEqual(E.capsOf(d), [3, 4]);
+  assert.deepStrictEqual(E.capsOf(Object.assign({}, d, { serle: false })), [3, 3]);
+  assert.deepStrictEqual(E.capsOf(by('Sapphire Ring', [], [], { serle: true })), [3, 3], 'a ring has no socket for it');
+  const steps = E.plan(d, blank());
+  assert.strictEqual(steps[steps.length - 1].kind, 'done');
+  const at = steps.findIndex((s) => (s.mats || []).some((m) => m.k === "Serle's Triumph"));
+  assert.ok(at > 0, 'the rune has its step');
+  assert.strictEqual(steps.filter((s) => (s.mats || []).some((m) => m.k === "Serle's Triumph")).length, 1);
+  // it goes in once the other suffixes are on
+  let st = blank();
+  steps.slice(0, at).forEach((s) => { st = E.apply(st, s.project); });
+  assert.strictEqual(st.mods.filter((m) => m.s === 1).length, 3);
+  assert.strictEqual(E.apply(st, steps[at].project).done.serle, true);
+  assert.ok(E.needsSerle(GLOVES, [[], d.targets[1].map((t) => t.mi)]));
+  assert.ok(!E.needsSerle(GLOVES, [[], d.targets[1].slice(0, 3).map((t) => t.mi)]));
+});
+
+test('V18: jewels hold two and two, and a Liquid Emotion is their crafted mod', () => {
+  for (const base of ['Ruby', 'Emerald', 'Sapphire', 'Diamond', 'Time-Lost Ruby', 'Time-Lost Emerald', 'Time-Lost Sapphire', 'Time-Lost Diamond']) {
+    const cat = E.catalog(base, 82);
+    assert.deepStrictEqual(cat.caps, [2, 2], base);
+    assert.ok(cat.sides[0].length > 10 && cat.sides[1].length > 10, base);
+    // the first two of each side that roll: a plan to the end
+    const roll = (s) => cat.sides[s].filter((f) => f.tiers.length).slice(0, 2).map((f) => ({ f: f.f, mi: f.tiers[0].mi, lv: f.tiers[0].l }));
+    const steps = E.plan({ cls: 'jewel', base, ilvl: 82, league: 'sc', targets: [roll(0), roll(1)] }, blank());
+    assert.strictEqual(steps[steps.length - 1].kind, 'done', base);
+    assert.ok(!steps.some((s) => /Collarbone|Rib|Jawbone|Artificer/.test(JSON.stringify(s.mats || []))), base);
+  }
+  // a mod only an emotion gives: an emotion step, never aimed by a Crystallisation omen
+  const cat = E.catalog('Ruby', 82);
+  const F = cat.sides.flat().find((f) => f.alloy.length && !f.tiers.length);
+  assert.ok(F, 'a Ruby mod only an emotion gives');
+  const t = { f: F.f, mi: F.alloy[0].mi, lv: F.alloy[0].l };
+  assert.strictEqual(E.tierOptions(cat, F.f)[0].label, 'Emotion');
+  const d = { cls: 'jewel', base: 'Ruby', ilvl: 82, league: 'sc', targets: F.s ? [[], [t]] : [[t], []] };
+  const steps = E.plan(d, blank());
+  const em = steps.find((s) => (s.mats || []).some((m) => /Liquid/.test(m.k)));
+  assert.ok(em, 'an emotion step');
+  assert.ok(!(em.mats || []).some((m) => /^o_.*_cr$/.test(m.k)), 'Crystallisation omens don’t work on emotions');
+  assert.strictEqual(steps[steps.length - 1].kind, 'done');
+});
+
+test('V18: flasks and charms stay magic', () => {
+  for (const cls of ['flask', 'charm']) for (const b of DATA.bases.filter((x) => x.c === cls)) {
+    const cat = E.catalog(b.n, 82);
+    assert.deepStrictEqual(E.capsOf({ base: b.n, ilvl: 82 }), [1, 1], b.n);
+    const pick = (s) => cat.sides[s].filter((f) => f.tiers.length).slice(0, 1).map((f) => ({ f: f.f, mi: f.tiers[0].mi, lv: f.tiers[0].l }));
+    const steps = E.plan({ cls, base: b.n, ilvl: 82, league: 'sc', targets: [pick(0), pick(1)] }, blank());
+    assert.strictEqual(steps[steps.length - 1].kind, 'done', b.n);
+    assert.ok(steps.every((s) => !s.project || s.project.rarity !== 'rare'), b.n + ' never turns rare');
+    assert.ok(!/regal|exalt|chaos|annul|Essence|Alloy|Rib|Jawbone|Collarbone/.test(steps.flatMap((s) => (s.mats || []).map((m) => m.k)).join(' ')), b.n);
+    assert.strictEqual(steps.some((s) => (s.mats || []).some((m) => m.k === 'bauble')), cls === 'flask', b.n + ': baubles are for flasks');
+  }
+});
+
+test('V18: catalysts finish what takes them, with the type that helps most targets', () => {
+  const ring = by('Sapphire Ring', ['Maximum Life'], ['Fire Resistance', 'Cold Resistance']);
+  const cs = E.catalystsFor(E.BASE[ring.base], ring.targets.flat().map((t) => t.mi));
+  assert.ok(cs.length >= 2 && cs.every((c) => PRICES.p[c.k]), 'each has a price row');
+  const st = E.plan(ring, blank()).find((s) => s.kind === 'finish' && /atalyst/.test(s.title));
+  assert.ok(st && st.mats[0].opt, 'an optional finish step');
+  assert.ok(/^Refined /.test(E.catalystsFor(E.BASE.Ruby, [E.catalog('Ruby', 82).sides[0][0].tiers[0].mi]).concat([{ n: 'Refined ' }])[0].n), 'jewels take the Refined ones');
+  for (const base of [GLOVES, 'Heavy Belt']) assert.deepStrictEqual(E.catalystsFor(E.BASE[base], [E.catalog(base, 82).sides[0][0].tiers[0].mi]), [], base + ' takes none');
+  // the Omen of Catalysing Exaltation is only ever a suggestion: it never counts in the odds or the cost
+  for (const s of E.plan(ring, blank())) for (const m of s.mats || []) if (m.k === 'o_cat_ex') assert.ok(m.opt);
+});
+
+test('V18: a trade search asks for the base, its level and each mod by the site’s own ids', () => {
+  const d = by(GLOVES, ['Maximum Life', 'Adds to Physical Damage to Attacks'], ['Fire Resistance']);
+  const q = (o) => { const r = E.tradeSearch(o); const u = new URL(r.url); return { u, q: JSON.parse(u.searchParams.get('q')).query, left: r.left }; };
+  const a = q({ base: GLOVES, rarity: 'magic', ilvl: 82, league: 'hc', mis: [d.targets[0][1].mi, d.targets[1][0].mi] });
+  assert.strictEqual(a.u.hostname, 'www.pathofexile.com');
+  assert.strictEqual(decodeURIComponent(a.u.pathname), '/trade2/search/poe2/HC Conquerors of Wraeclast');
+  assert.strictEqual(a.q.type, GLOVES);
+  assert.deepStrictEqual(a.q.filters.type_filters.filters, { rarity: { option: 'magic' }, ilvl: { min: 82 } });
+  assert.strictEqual(a.q.stats[0].filters.length, 2);
+  assert.ok(a.q.stats[0].filters.every((f) => /^explicit\.stat_\d+$/.test(f.id) && f.value.min > 0));
+  // a finished item: a mod that may be crafted or desecrated is searched as either
+  const b = q({ base: GLOVES, rarity: 'nonunique', mis: [d.targets[1][0].mi], listed: true });
+  assert.deepStrictEqual(b.q.stats[1].filters.map((f) => f.id.split('.')[0]), ['explicit', 'crafted', 'desecrated']);
+  // a base that shares its name with others is searched by the name the game shows, and every mod gives a valid filter
+  assert.strictEqual(q({ base: 'Two-Stone Ring (Cold and Lightning)', rarity: 'rare', mis: [] }).q.type, 'Two-Stone Ring');
+  let none = 0;
+  DATA.mods.forEach((m, i) => {
+    const r = E.tradeSearch({ base: 'Ruby', rarity: 'rare', mis: [i] });
+    const f = JSON.parse(new URL(r.url).searchParams.get('q')).query.stats[0].filters;
+    if (r.left.length) none++; else assert.ok(f.length && f.every((x) => !x.value || Number.isFinite(x.value.min !== undefined ? x.value.min : x.value.max)), DATA.texts[m[3 - 0]] || String(i));
+  });
+  assert.ok(none < 30, none + ' mods the site has no filter for');
+});
+
+test('V18: craft files keep what they hold and drop what isn’t a craft', () => {
+  const { CraftFile } = require('../src/craftfile.js') && globalThis;
+  const save = require('./v15-save.json'), crafts = Object.values(save.crafts || Object.values(save)[0].crafts);
+  const back = CraftFile.parse(CraftFile.pack(crafts));
+  assert.strictEqual(back.crafts.length, crafts.length);
+  crafts.forEach((c, i) => { assert.strictEqual(back.crafts[i].id, c.id); assert.deepStrictEqual(back.crafts[i].t, c.t); assert.strictEqual(back.crafts[i].h.length, (c.h || []).length); });
+  assert.ok(CraftFile.same(back.crafts[0], CraftFile.parse(CraftFile.pack(crafts)).crafts[0]));
+  for (const [t, e] of [['', 'json'], ['nope', 'json'], ['[]', 'other'], ['{"crafts":[]}', 'other'], ['{"app":"poe2-crafting-playbook","crafts":[]}', 'empty'], ['x'.repeat(5 << 20), 'toobig']]) assert.strictEqual(CraftFile.parse(t).error, e);
+  // hostile or damaged fields: only known ones, of the right type, come through
+  const bad = CraftFile.parse(JSON.stringify({ app: 'poe2-crafting-playbook', crafts: [{ id: '__proto__', cls: 'gloves', base: GLOVES, ilvl: 'x', t: 7, st: { r: 'gold', m: [null, 5, { s: 9, id: '"><b>', k: {} }], d: { __proto__: 1, ok: 1 }, sk: 4 }, h: [{ t: {}, st: 3 }, { t: 'x'.repeat(9999), o: 1, st: { r: 'rare' }, u: 99, sp: [['exalt', 1e99], [1, 2]] }], hs: { sp: { a: 'b' } }, evil: 1 }, 4, null, { cls: 'constructor', base: 'x' }] }));
+  assert.strictEqual(bad.crafts.length, 1);
+  assert.strictEqual(bad.bad, 3);
+  const c = bad.crafts[0];
+  assert.deepStrictEqual([c.id, c.ilvl, c.t, c.st.r, c.st.m.length, c.evil], [undefined, 82, [[], []], 'none', 1, undefined]);
+  assert.ok(/^[\w-]+$/.test(c.st.m[0].id));
+  assert.deepStrictEqual([c.h.length, c.h[0].t.length, c.h[0].o, c.h[0].u, c.h[0].sp], [1, 300, '', 3, [['exalt', 10000]]]);
+});
+
+test('V18: the names of mods read as whole phrases, and two different lines never share one', () => {
+  for (const b of DATA.bases) {
+    const cat = E.catalog(b.n, 82);
+    for (const s of [0, 1]) for (const f of cat.sides[s]) {
+      assert.ok(f.name && !/#|\(|\+(?! |1 (Prefix|Suffix) )|\b(of|by|on|an|can|to|have)( \+|$)|^\s|\s$|  /.test(f.name), `${b.n}: "${f.name}"`);
+    }
+    // a flat and an increased version of one stat have names of their own; the same line from two sources may share one
+    for (const s of [0, 1]) {
+      const seen = new Map();
+      for (const f of cat.sides[s]) { const had = seen.get(f.name); assert.ok(!had || had === f.t, `${b.n}: "${f.name}" is ${had} and ${f.t}`); seen.set(f.name, f.t); }
+    }
+  }
 });

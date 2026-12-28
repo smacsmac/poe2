@@ -124,6 +124,9 @@
         <li><b>Fracture and Vaal are permanent gambles</b><span>Fracture only when every mod is a keeper. Vaal goes last.</span></li>
         <li><b>Forgemarks lock what they give</b><span>Every marked mod becomes a new random one, Fractured: nothing removes or changes it after that. The game doesn’t say whether it stays on the same side; the app counts on it. You can mark several mods at once, but never on an item that already has a Fractured mod.</span></li>
         <li><b>One Bloodmark per item</b><span>It replaces a suffix of your choice with a Bloodforged mod, needs item level 65, and comes out Fractured too.</span></li>
+        <li><b>A fourth suffix needs a socket</b><span>Serle's Triumph, a rune, makes room for one more suffix on armour and weapons. It can't come out again, and an item takes only one, so it goes in once the item is worth it.</span></li>
+        <li><b>Jewels hold two and two</b><span>Two prefixes and two suffixes, at any item level. Orbs and omens work as on gear, a Liquid Emotion is their one crafted mod, and a Preserved Cranium is the only bone for them.</span></li>
+        <li><b>Flasks and charms stay magic</b><span>One prefix and one suffix: roll, augment, then quality. A miss costs the base, so keep spare ones.</span></li>
       </ul>
     </section>
 
@@ -176,7 +179,7 @@
           <tbody id="rows"></tbody>
         </table>
       </div>
-      <p class="fine" style="margin-top:.9rem;max-width:52rem">Costs are poe.ninja averages for the chosen league on {{PRICES_DATE}}. Anything under 0.1 div is shown in exalts, and anything 5 div or more is highlighted. Rows with several versions sort by their cheapest one. Everything here also trades on the in-game Currency Exchange.</p>
+      <p class="fine" style="margin-top:.9rem;max-width:52rem">Costs are poe.ninja averages for the chosen league on {{PRICES_DATE}}<span id="px-age"></span>. Anything under 0.1 div is shown in exalts, and anything 5 div or more is highlighted. Rows with several versions sort by their cheapest one. Everything here also trades on the in-game Currency Exchange.</p>
     </section>
 
     <section id="r-example" class="mid">
@@ -218,7 +221,8 @@
     <section id="r-data" class="mid">
       <div class="sec-head"><h2>About the data</h2><p>Where the numbers in this tool come from, and how far to trust them.</p></div>
       <ul class="rules">
-        <li><b>Mods, tiers and bases</b><span>Path of Building's PoE2 game data (dev branch, December 24, 2026, patch 1.0.1): every base, which mods can roll on it, each tier's values and level, essences, alloys, desecrated (lich) mods, the Genesis Tree's caster and minion mods, Otherworldly and Bloodforged mods, and the rune sets.</span></li>
+        <li><b>Mods, tiers and bases</b><span>Path of Building's PoE2 game data (dev branch, December 24, 2026, patch 1.0.1): every base, which mods can roll on it, each tier's values and level, essences, alloys, desecrated (lich) mods, the Genesis Tree's caster and minion mods, Otherworldly and Bloodforged mods, the rune sets, and what jewels, flasks and charms can roll.</span></li>
+        <li><b>Trade searches</b><span>The Search on trade links open pathofexile.com with the base, item level and mods filled in, cheapest first. The site shows live listings, so its prices beat every estimate here.</span></li>
         <li><b>Prices</b><span>poe.ninja averages for Conquerors of Wraeclast (softcore and hardcore) and the two permanent leagues, Early Access and Standard, {{PRICES_DATE}}. Switch league at the top. Characters from before 1.0 are in Early Access. A dash means nobody traded that item there. Prices move daily, so check before a big buy.</span></li>
         <li><b>Odds are rough</b><span>The game data doesn't publish spawn weights, so every eligible tier counts the same. Real odds favour common mods and low tiers, so treat a "1 in 20" as "about that, often worse for top tiers".</span></li>
         <li><b>Check in game</b><span>Hover the orb and the Well of Souls options before you commit. The game's tooltip always wins over this tool.</span></li>

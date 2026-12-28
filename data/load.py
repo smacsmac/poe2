@@ -29,7 +29,7 @@ def conv(o):
     d, arr = {}, []
     for k in keys:
         v = conv(o[k])
-        if isinstance(k, int):
+        if isinstance(k, int) and k <= 1000:   # bigger ones are ids (a stat's trade hash), not positions
             arr.append((k, v))
         else:
             d[str(k)] = v
@@ -75,10 +75,20 @@ if __name__ == '__main__':
     blood = load_optional(os.path.join(D, 'ModBloodmarked.lua'))      # Bloodforged mods (Bloodmarks)
     anvil = load_optional(os.path.join(D, 'VerisiumCrafts.lua'))      # what each base becomes at the Verisium Anvil
     renamed = load_optional(os.path.join(D, 'RenamedBases_1_0.lua'))  # pre-1.0 base names -> their 1.0 names
+    more = {k: load_return(os.path.join(D, f)) for k, f in [('jewel', 'ModJewel.lua'), ('flask', 'ModFlask.lua'), ('charm', 'ModCharm.lua'), ('emotions', 'LiquidEmotions.lua')]}
+    stats = load_return(os.path.join(D, 'TradeSiteStats.lua'))        # every stat the trade site can search for
+    trade = {}   # stat hash -> [text, how else it can be listed: c crafted, d desecrated]
+    for kind, letter in (('explicit', ''), ('crafted', 'c'), ('desecrated', 'd')):
+        for e in (e for g in stats for e in g['entries'] if e['id'].startswith(kind + '.stat_')):
+            h = e['id'][len(kind) + 6:]
+            if letter and h not in trade: continue
+            trade.setdefault(h, [e['text'], ''])
+            if letter not in trade[h][1]: trade[h][1] += letter
     out = os.path.join(HERE, 'raw.json')
     with open(out, 'w') as f:
-        json.dump({'mods': mods, 'veiled': veiled, 'ess': ess, 'bases': bases, 'blood': blood, 'anvil': anvil, 'renamed': renamed, 'pob': pob_version()}, f)
-    print('wrote', out, '| mods', len(mods), 'veiled', len(veiled), 'bloodforged', len(blood), 'essences', len(ess), 'bases', len(bases))
+        json.dump({'mods': mods, 'veiled': veiled, 'ess': ess, 'bases': bases, 'blood': blood, 'anvil': anvil, 'renamed': renamed, **more, 'trade': trade, 'pob': pob_version()}, f)
+    print('wrote', out, '| mods', len(mods), 'veiled', len(veiled), 'bloodforged', len(blood), 'essences', len(ess), 'bases', len(bases),
+          'jewel mods', len(more['jewel']), 'emotions', len(more['emotions']), 'flask mods', len(more['flask']), 'charm mods', len(more['charm']), 'trade stats', len(trade))
     c, h = collections.Counter(), collections.Counter()
     for b in bases.values():
         c[b.get('type')] += 1

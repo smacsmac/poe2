@@ -342,6 +342,11 @@ main{max-width:96rem;margin:0 auto;padding-inline:clamp(16px,2.5vw,32px);padding
 .cta{width:100%;margin-top:1rem;padding:.75rem 1rem;font-size:1.05rem}
 .copy-chat{width:100%;margin-top:.55rem;color:var(--muted)}
 .copy-chat:hover{color:var(--fg)}
+.trade-row{display:flex;flex-wrap:wrap;align-items:center;gap:.35rem .6rem;margin:0}
+.trade-row.wide{margin:0}
+.trade .ico{width:.95rem;height:.95rem}
+.trade-left{color:var(--muted);font-size:.82rem}
+.ilvl small{font-size:.8rem}
 .copy-card{grid-template-rows:auto minmax(0,1fr) auto}
 .cb-body{display:grid;min-height:0;padding:0 1.1rem 1rem}
 .slot.special svg{color:var(--special)}
@@ -788,6 +793,8 @@ main{max-width:96rem;margin:0 auto;padding-inline:clamp(16px,2.5vw,32px);padding
 .dr-sel{position:sticky;top:-.5rem;z-index:1;display:flex;flex-wrap:wrap;align-items:center;gap:.4rem .6rem;margin:-.5rem -.7rem .2rem;padding:.6rem 1.1rem;border-bottom:1px solid var(--line);background:var(--surface-2);font-size:.9rem}
 .dr-sel span{margin-right:auto}
 .dr-foot{border-top:1px solid var(--line);padding:.8rem 1.1rem;display:grid;gap:.5rem}
+.dr-files{display:flex;flex-wrap:wrap;gap:.4rem .5rem;padding:.8rem .4rem .4rem;margin-top:.3rem;border-top:1px solid var(--line)}
+.dr-files .fine{flex-basis:100%;margin:0}
 .store{font-size:.82rem;color:var(--muted);display:flex;gap:.45rem;align-items:center}
 .store i{width:7px;height:7px;border-radius:50%;background:var(--muted)}
 .store.synced i{background:var(--hit)}

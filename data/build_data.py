@@ -37,7 +37,17 @@ CLASSES = [
   ('sword2','Two Hand Sword','Martial weapon', ['Two Hand Sword'], 'Two Hand Sword','Jawbone'),
   ('dagger','Dagger','Martial weapon', ['Dagger'], 'Dagger','Jawbone'),
   ('trap','Trap','Martial weapon', ['Trap'], 'TrapTool','Jawbone'),
+  # Their mods are in files of their own (OWN below). Jewels take two prefixes and two suffixes; flasks and charms are
+  # never rare
+  ('jewel','Jewel','Jewel', ['Jewel'], None,'Cranium'),
+  ('flask','Flask','Flask or charm', ['Flask'], None, None),
+  ('charm','Charm','Flask or charm', ['Charm'], None, None),
 ]
+OWN = {'jewel': R['jewel'], 'flask': R['flask'], 'charm': R['charm']}
+CAPS = {'jewel': [2, 2]}
+MAGIC = {'flask', 'charm'}
+# Liquid Emotions whose mod comes out Fractured (poe2db; PoB's file doesn't say)
+EMOTION_FRACT = {'Potent Liquid Contempt', 'Ancient Potent Liquid Contempt'}
 ARMOUR = ['helmet','body','gloves','boots','shield','buckler','focus']
 JEWEL = ['ring','amulet','belt']
 MARTIAL = ['bow','crossbow','spear','mace1','mace2','qstaff','talisman','sword1','sword2','dagger','trap']
@@ -107,7 +117,7 @@ VIAL = {'conquerors_karui_mod':'Komaki','conquerors_ezomyte_mod':'Eldra','conque
 GENESIS = {'genesis_tree_caster':'Caster', 'genesis_tree_minion':'Minion'}
 DROP = set(GENESIS) | {'not_for_sale','demigods','runeforged'}
 KEYS = set()
-for m in list(M.values()) + list(V.values()) + list(BLOOD.values()):
+for m in [m for t in (M, V, BLOOD, *OWN.values()) for m in t.values()]:
     for k in m.get('weightKey') or []: KEYS.add(k)
 LICH = {'amanamu_mod':'Amanamu','ulaman_mod':'Ulaman','kurgal_mod':'Kurgal'}
 
@@ -136,7 +146,7 @@ for cid, cname, grp, types, ecls, bone in CLASSES:
     for mid, b in sorted(B.items()):
         n = b['name']
         if b.get('hidden') or b['type'] not in types or n.startswith('Runemastered') or n.startswith('Runeforged'): continue
-        if set(b['tags']) & {'not_for_sale','demigods'} or 'Demigod' in mid: continue
+        if (set(b['tags']) & {'not_for_sale','demigods'} and cid != 'jewel') or 'Demigod' in mid: continue   # Diamonds are "not for sale" too
         named[n].append((mid, b))
     for n, l in sorted(named.items()):
         if len(l) == 1:
@@ -194,6 +204,7 @@ fam_index = {}   # (side, group) -> idx
 fam_rows = []
 texts = []
 text_index = {}
+siblings = collections.defaultdict(set)   # jewel mods that share a group
 def tmpl(lines):
     return ' / '.join(re.sub(r'\(-?\d+(?:\.\d+)?--?\d+(?:\.\d+)?\)|-?\d+(?:\.\d+)?', '#', l) for l in lines)
 def category(tags, txt):
@@ -215,23 +226,50 @@ def text_id(s):
     if s not in text_index:
         text_index[s] = len(texts); texts.append(s)
     return text_index[s]
-def add_mod(mid, m, src, lich=None):
+# What the trade site calls each line of a mod: "<hash>", then c or d when it lists that stat apart as crafted or
+# desecrated too, "@n" for the nth line, "-" in front when the site words it the
+# other way round (it only knows "increased", so "20% reduced" is -20). Only stats the site can search for.
+TRADE = R['trade']
+def trade_of(m):
+    lines, out = m.get('_lines') or [], []
+    for h, tx in sorted((m.get('tradeHashes') or {}).items()):
+        if h not in TRADE or not tx or not tx[0]: continue
+        at = next((i for i, l in enumerate(lines) if tx[0].endswith(l)), None)
+        if at is None: continue
+        neg = any(a in tx[0] and b in TRADE[h][0] and a not in TRADE[h][0] for a, b in (('reduced', 'increased'), ('less', 'more')))
+        out.append(('-' if neg else '') + h + TRADE[h][1] + ('@%d' % at if at else ''))
+    return sorted(out, key=lambda x: int(x.split('@')[1]) if '@' in x else 0)
+# Families are a side and a group, plus where the mods live: jewels, flasks and charms have their own mods under the same
+# groups. A radius jewel's mods say who gets them ("Small Passive Skills in Radius also grant")
+NODE = {1: 'Small Passive Skills in Radius also grant ', 2: 'Notable Passive Skills in Radius also grant '}
+# What a catalyst's quality raises, in the order of the engine's CATALYST list: a family's `q` has a bit for each
+QUALITY = ['attack', 'attribute', 'caster', 'chaos', 'cold', 'defences', 'fire', 'life', 'lightning', 'mana', 'minion', 'physical', 'speed']
+def add_mod(mid, m, src, lich=None, own=''):
     if mid in mod_index:
         r = mod_rows[mod_index[mid]]
         r['src'] |= src
         return mod_index[mid]
     side = 0 if m['type'] == 'Prefix' else 1
     lines = m.get('_lines') or []
-    fk = (side, m['group'])
+    cat = category(m.get('modTags'), ' '.join(lines))
+    lines = [NODE.get(m.get('nodeType'), '') + l.strip() for l in lines]
+    if own == 'jewel' and len(lines) > 1 and lines[0].endswith(' to'):   # one sentence on two lines
+        lines = [' '.join(lines)]
+    fk = (side, m['group'], own)
+    if own == 'jewel':   # one tier each: two mods of a group are two mods, and an item takes one of them
+        fk += (mid,); siblings[(side, m['group'], re.sub(r'^\w:', '', mid).startswith('JewelRadius'))].add(fk)
     if fk not in fam_index:
         fam_index[fk] = len(fam_rows)
-        fam_rows.append({'s': side, 'g': m['group'], 't': tmpl(lines), 'c': category(m.get('modTags'), ' '.join(lines)), 'lv': -1})
+        fam_rows.append({'s': side, 'g': ':'.join(fk[2:]) if own == 'jewel' else own + ':' + m['group'] if own else m['group'], 't': tmpl(lines), 'c': cat, 'lv': -1})   # saves name a family by side and g
     f = fam_index[fk]
     # family template from highest level tier seen
     if m['level'] > fam_rows[f]['lv']:
         fam_rows[f]['lv'] = m['level']; fam_rows[f]['t'] = tmpl(lines)
     row = {'id': mid, 's': side, 'f': f, 'l': m['level'], 'x': text_id(' / '.join(lines)), 'src': src}
     if lich: row['lich'] = lich
+    q = sum(1 << i for i, t in enumerate(QUALITY) if t in (m.get('modTags') or []))
+    if q: fam_rows[f]['q'] = fam_rows[f].get('q', 0) | q
+    row['tr'] = trade_of({**m, '_lines': lines})
     mod_index[mid] = len(mod_rows); mod_rows.append(row)
     return mod_index[mid]
 
@@ -246,6 +284,14 @@ blood_mods = [[] for _ in pool_tags]   # [mod, vial]: Bloodforged, from a Bloodv
 rune_mods = [{} for _ in pool_tags]    # rune -> mods it lets the item roll
 for pi, tags in enumerate(pool_tags):
     cid = pool_cls[pi]
+    own = cid if cid in OWN else ''
+    if own:
+        for mid, m in sorted(OWN[own].items()):
+            if affix(m) and first_weight(m, tags) > 0: pool_mods[pi].append(add_mod(own[0].upper() + ':' + mid, m, ROLL, own=own))
+        for mid, m in sorted(V.items()):
+            if affix(m) and mid.startswith('AbyssMod') and first_weight(m, tags) > 0:
+                desec_mods[pi].append(add_mod('V:'+mid, m, LICHM, 'Abyss', own))
+        continue
     for mid, m in sorted(M.items()):
         if affix(m) and first_weight(m, tags) > 0:
             pool_mods[pi].append(add_mod(mid, m, ROLL))
@@ -322,6 +368,16 @@ for name, cmap in ALLOYS:
     for c, ids in cmap.items():
         out[c] = [add_mod(i, {**M, **EXTRA}[i], ALLOY) for i in ids]
     alloys.append({'n': name, 'm': out})
+# ---- liquid emotions: on a rare jewel they work like an alloy, and what they add depends on the base. Two of them can
+# add a prefix or a suffix (of: 2)
+for k, e in sorted(R['emotions'].items(), key=lambda x: int(re.search(r'\d+', x[0]).group())):
+    out = {}
+    for base, sides in e['mods'].items():
+        l = [add_mod('J:' + sides[s], R['jewel'][sides[s]], ALLOY, own='jewel') for s in ('Prefix', 'Suffix') if s in sides]
+        if l: out[('Time-Lost ' if e['radiusJewel'] else '') + base] = l
+    row = {'n': e['name'], 'm': {}, 'b': out}
+    if e['name'] in EMOTION_FRACT: row['fract'] = 1
+    alloys.append(row)
 
 # ---- base rows
 def anvil_versions(mid, b):
@@ -353,6 +409,9 @@ for cid, n, mid, b in sorted(bases, key=lambda t: (t[0], t[3].get('subType') or 
     if b.get('armour'): row['ar'] = b['armour']
     if b.get('weapon'): row['wp'] = b['weapon']
     if b.get('implicit'): row['im'] = b['implicit']
+    if cid == 'jewel': row['sub'] = 'Time-Lost' if 'radius_jewel' in b['tags'] else ''
+    if b.get('flask'): row['fl'] = b['flask']
+    if b.get('charm'): row['ch'] = {k: (', '.join(v) if isinstance(v, list) else v) for k, v in b['charm'].items()}
     if rolls_ring(b): row['rp'] = pools[poolkey(b, False)]   # its pool without the ring mods, to tell them apart
     if GENESIS_BASE.search(mid) or n.endswith('Breach Ring'): row['tree'] = 1
     if words_of(b) == 'jewel sockets' or 'cannot gain augment' in (b.get('implicit') or '').lower(): row['ns'] = 1   # no augment sockets
@@ -366,7 +425,7 @@ for cid, n, mid, b in sorted(bases, key=lambda t: (t[0], t[3].get('subType') or 
 
 out = {
   'src': os.environ.get('POB_SRC') or 'Path of Building PoE2 data, dev branch ' + (R.get('pob') or 'unknown'),
-  'classes': [{'id': c[0], 'n': c[1], 'g': c[2], 'bone': c[5]} for c in CLASSES],
+  'classes': [{'id': c[0], 'n': c[1], 'g': c[2], 'bone': c[5], **({'cap': CAPS[c[0]]} if c[0] in CAPS else {}), **({'mg': 1} if c[0] in MAGIC else {})} for c in CLASSES],
   'bases': base_rows,
   'fams': [{k: v for k, v in f.items() if k != 'lv'} for f in fam_rows],
   'mods': [[r['s'], r['f'], r['l'], r['x'], r['src']] + ([r['lich']] if r.get('lich') else []) for r in mod_rows],
@@ -383,6 +442,12 @@ out = {
   'ess': essences,
   'alloys': alloys,
 }
+assert not [v for v in siblings.values() if len(v) > 1], 'two jewel mods share a group: the app would let an item have both'
+# Trade ids: per family when every tier has the same ones, else per mod
+fam_tr = collections.defaultdict(set)
+for r in mod_rows: fam_tr[r['f']].add(' '.join(r['tr']))
+out['tr'] = [next(iter(fam_tr[f])) if len(fam_tr[f]) == 1 else None for f in range(len(fam_rows))]
+out['trm'] = {i: ' '.join(r['tr']) for i, r in enumerate(mod_rows) if len(fam_tr[r['f']]) > 1 and r['tr']}
 # Mods that were in the app once and that nothing puts on an item any more: id -> [side, text]. Saved crafts can still hold
 # them, and the app says what they were. Refreshing the data moves a mod here (or back) by itself.
 RETIRED = os.path.join(HERE, 'retired.json')

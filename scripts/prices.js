@@ -20,7 +20,7 @@ const KEYS = {
   exalt: 'Exalted Orb', gexalt: 'Greater Exalted Orb', pexalt: 'Perfect Exalted Orb',
   chaos: 'Chaos Orb', gchaos: 'Greater Chaos Orb', pchaos: 'Perfect Chaos Orb',
   alch: 'Orb of Alchemy', annul: 'Orb of Annulment', divine: 'Divine Orb', fracture: 'Fracturing Orb', vaal: 'Vaal Orb',
-  artificer: 'Artificer\'s Orb', extract: 'Orb of Extraction', scrap: 'Armourer\'s Scrap', whetstone: 'Blacksmith\'s Whetstone', etcher: 'Arcanist\'s Etcher',
+  artificer: 'Artificer\'s Orb', extract: 'Orb of Extraction', scrap: 'Armourer\'s Scrap', whetstone: 'Blacksmith\'s Whetstone', etcher: 'Arcanist\'s Etcher', bauble: 'Glassblower\'s Bauble',
   o_sin_ex: 'Omen of Sinistral Exaltation', o_dex_ex: 'Omen of Dextral Exaltation', o_gr_ex: 'Omen of Greater Exaltation', o_cat_ex: 'Omen of Catalysing Exaltation',
   o_sin_an: 'Omen of Sinistral Annulment', o_dex_an: 'Omen of Dextral Annulment', o_sin_er: 'Omen of Sinistral Erasure', o_dex_er: 'Omen of Dextral Erasure',
   o_whit: 'Omen of Whittling', o_sin_cr: 'Omen of Sinistral Crystallisation', o_dex_cr: 'Omen of Dextral Crystallisation',

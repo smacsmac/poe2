@@ -656,7 +656,7 @@ async function addTarget(page, side, i, query, famText) {
     assert.match(await gloves.innerText(), /asks 190, above the best roll/);
     assert.match(await gloves.innerText(), /Left out: A note from the author/);
     assert.match(await bp.locator('.bld-it', { hasText: 'Helmet' }).innerText(), /Uniques can’t be crafted/);
-    assert.match(await bp.locator('.bld-it', { hasText: 'Flask' }).innerText(), /Flasks and charms aren’t in the planner/);
+    assert.match(await bp.locator('.bld-it', { hasText: 'Flask' }).innerText(), /Ultimate Mana Flask\s+Craft this/);
     const [sw, w] = await bp.evaluate(() => [document.documentElement.scrollWidth, window.innerWidth]);
     assert.ok(sw <= w, 'no sideways scroll with the build open');
     await bp.screenshot({ path: `${OUT}/${vp.name}-build.png` });
@@ -875,6 +875,89 @@ async function addTarget(page, side, i, query, famText) {
     await o.click('.tabs [data-go="plan"]');
     await o.click('.tabs [data-go="design"]');
     await octx.close();
+  });
+
+  // V18: the fourth suffix, jewels, flasks and charms, trade links, and crafts in a file
+  for (const vp of [{ width: 1440, height: 1000, name: 'dark' }, { width: 400, height: 860, name: 'phone' }]) job('v18 ' + vp.name, async () => {
+    const xctx = await browser.newContext({ viewport: { width: vp.width, height: vp.height }, colorScheme: vp.name === 'dark' ? 'dark' : 'light', acceptDownloads: true });
+    const x = await xctx.newPage();
+    x.on('pageerror', (e) => errors.push('v18: ' + e.message));
+    x.setDefaultTimeout(8000);
+    await x.goto(URL);
+    const fits = async (what) => assert.ok(await x.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'no sideways scroll: ' + what);
+    const slot = async (name) => {
+      if (vp.name === 'phone') await x.click('#slot-pick');
+      await x.locator(vp.name === 'phone' ? '#slots .slot' : '#rail .slot', { hasText: name }).first().click();
+    };
+    const tab = (v) => x.locator(`[data-go="${v}"]:visible`).first().click();
+    const link = async (l) => { const u = new (require('url').URL)(await l.getAttribute('href')); return { u, q: JSON.parse(u.searchParams.get('q')).query }; };
+    // Serle's Triumph: a fourth suffix box, and its step
+    await addTarget(x, 0, 0, 'life', 'to maximum Life');
+    for (const [i, q, t] of [[0, 'fire resistance', 'to Fire Resistance'], [1, 'cold resistance', 'to Cold Resistance'], [2, 'lightning resistance', 'to Lightning Resistance']]) await addTarget(x, 1, i, q, t);
+    assert.equal(await x.locator('[data-act="d-pick"][data-s="1"]').count(), 3);
+    await x.locator('.rf-toggle', { hasText: 'Serle’s Triumph' }).click();
+    assert.equal(await x.locator('[data-act="d-pick"][data-s="1"]').count(), 4, 'a fourth suffix box');
+    await addTarget(x, 1, 3, 'attack speed', 'increased Attack Speed');
+    const made = await link(x.locator('#v-design a.trade'));
+    assert.equal(made.u.hostname, 'www.pathofexile.com');
+    assert.equal(made.q.type, 'Blacksteel Gauntlets');
+    await fits('Serle design');
+    await x.screenshot({ path: `${OUT}/${vp.name}-serle.png`, fullPage: true });
+    await tab('plan');
+    assert.ok(/Serle’s Triumph/.test(await x.locator('#v-plan').innerText()), 'the rune has its step');
+    await x.locator('.setup-card [data-act="rarity"][data-v="none"], .setup-card button', { hasText: 'Normal' }).first().click();
+    const base = await link(x.locator('#v-plan a.trade').first());
+    assert.equal(base.q.filters.type_filters.filters.rarity.option, 'magic');
+    await tab('design');
+    // turned off again: the fourth target goes, and it says so
+    await x.locator('.rf-toggle', { hasText: 'Serle’s Triumph' }).click();
+    assert.equal(await x.locator('[data-act="d-pick"][data-s="1"]').count(), 3);
+    assert.match(await x.locator('#toast').innerText(), /Attack Speed/);
+    // jewels, flasks, charms
+    for (const [name, base2, boxes] of [['Jewel', 'Ruby', 4], ['Flask', 'Ultimate Life Flask', 2], ['Charm', '', 2]]) {
+      await slot(name);
+      if (base2) assert.equal(await x.locator('.bp-name').innerText().then((t) => t.toLowerCase()), base2.toLowerCase());
+      assert.equal(await x.locator('#d-item [data-act="d-pick"]').count(), boxes, name + ' boxes');
+      for (const s of [0, 1]) {
+        await x.click(`[data-act="d-pick"][data-s="${s}"][data-i="0"]`);
+        await x.locator('.fam-main').first().click();
+        await x.waitForSelector('#picker', { state: 'hidden' });
+      }
+      await fits(name + ' design');
+      await tab('plan');
+      assert.equal(await x.locator('#p-item [data-act="rarity"][data-v="rare"]').count(), name === 'Jewel' ? 1 : 0, name + ': rare or not');
+      await fits(name + ' forge');
+      await x.screenshot({ path: `${OUT}/${vp.name}-${name.toLowerCase()}.png`, fullPage: true });
+      assert.doesNotMatch(await x.locator('#v-plan').innerText(), /NaN|undefined|null/);
+      await tab('design');
+    }
+    // crafts in a file: saved, loaded into another browser, and never doubled
+    await x.click('#crafts-open');
+    const count = await x.locator('#dr-list .craft').count();
+    assert.ok(count >= 4, 'each slot left its craft behind');
+    const [dl] = await Promise.all([x.waitForEvent('download', { timeout: 10000 }), x.click('[data-act="dr-save-all"]')]);
+    assert.match(dl.suggestedFilename(), /^poe2-crafts-\d{4}-\d\d-\d\d\.json$/);
+    const file = `${OUT}/${vp.name}-crafts.json`;
+    await dl.saveAs(file);
+    await x.setInputFiles('#dr-file', file);
+    await x.waitForFunction(() => /already here/.test(document.getElementById('toast').textContent));
+    assert.equal(await x.locator('#dr-list .craft').count(), count, 'nothing doubled');
+    await x.screenshot({ path: `${OUT}/${vp.name}-crafts-file.png` });
+    const yctx = await browser.newContext({ viewport: { width: vp.width, height: vp.height } });
+    const y = await yctx.newPage();
+    y.on('pageerror', (e) => errors.push('v18 file: ' + e.message));
+    await y.goto(URL);
+    await y.click('#crafts-open');
+    await y.setInputFiles('#dr-file', file);
+    await y.waitForFunction((n) => document.getElementById('toast').textContent.includes('Loaded ' + n + ' crafts'), count);
+    await y.setInputFiles('#dr-file', { name: 'x.json', mimeType: 'application/json', buffer: Buffer.from('not json') });
+    await y.waitForFunction(() => /isn’t one of the app/.test(document.getElementById('toast').textContent));
+    await y.waitForTimeout(400);
+    await y.reload();
+    await y.click('#crafts-open');
+    assert.equal(await y.locator('#dr-list .craft').count(), count, 'kept for the next visit');
+    await yctx.close();
+    await xctx.close();
   });
 
   const failed = [];
