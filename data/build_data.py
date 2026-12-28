@@ -71,11 +71,14 @@ EXTRA = {
 }
 # The ones among them that roll like any other mod: weight key -> ids (patch 1.0.1 added two to sceptres)
 EXTRA_ROLL = {'sceptre': ['X:MinionPuppetMasterOnCommand1', 'X:MinionPuppetMasterOnCommand2']}
-# Mods whose text the files leave as code
+# Mods whose text the files leave as code, or get wrong
 FIX_TEXT = {
  'AbyssModShieldUlamanSuffixLightningTakenAsPhysAndGlancingWhileActiveBlocking':
    ['(30-40)% of Physical damage taken as Lightning damage while Blocking', 'You take +(8-15)% of damage from Blocked Hits while Blocking'],
  'ConquerorsBeltMagebloodLegacy1': ["Grants a random Mage's Legacy (one of 14)"],
+ # written for a roll of 1, but they roll 1 or 2 (poe2db)
+ 'ConquerorsMaceSlamsInflictImpales1': ['Impales (1-2) times on Hit with Slam Skills'],
+ 'AbyssModTalismanKurgalPrefixWarcriesEmpowerXAdditionalAttacks': ['Warcries Empower (1-2) additional Attacks'],
 }
 for t in (M, V, BLOOD):
     for k, l in FIX_TEXT.items():

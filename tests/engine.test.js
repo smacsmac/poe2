@@ -1314,6 +1314,10 @@ test('1.0: every mod and base of the last version is still there, renamed or acc
   const wand = E.catalog('Attuned Wand', 82), s = E.successor(wand, 'GlobalChaosSpellGemsLevelTwoHandWeapon2');
   assert.equal(E.modText(s.mi), '+2 to Level of all Chaos Spell Skills');
   assert.equal(E.successor(wand, 'nothing'), null);
+  // reworded ("+(4.41-5)% to" on weapons), and moved to the other side (spell levels on a focus)
+  assert.equal(E.modText(E.successor(E.catalog('Siege Crossbow', 82), 'LocalCriticalStrikeChance6').mi), '(57-66)% increased Critical Hit Chance');
+  const focus = E.successor(E.catalog('Oracular Focus', 82), 'GlobalSpellGemsLevel1');
+  assert.deepEqual([focus.s, E.modText(focus.mi)], [0, '+1 to Level of all Spell Skills']);
 });
 
 test('1.0: the new weapon slots have bases, mods and a plan', () => {
@@ -1325,4 +1329,41 @@ test('1.0: the new weapon slots have bases, mods and a plan', () => {
     const steps = E.plan({ cls: c, base: best.n, ilvl: 82, league: 'sc', targets: pick }, FRESH());
     assert.equal(steps[steps.length - 1].kind, 'done', c);
   });
+});
+
+test('1.0: every mod of every base, pasted as the game copies it, comes back as itself', () => {
+  const D = require('../data/data.json');
+  const seen = new Set(), wrong = new Set(), wrongPlain = new Set();
+  let n = 0;
+  const top = (x) => x.replace(/\((-?[\d.]+)-(-?[\d.]+)\)/g, (m, a, b) => b);           // what Ctrl+C shows
+  const both = (x) => x.replace(/\((-?[\d.]+)-(-?[\d.]+)\)/g, (m, a) => a + m);           // Ctrl+Alt+C: the value, then its range
+  D.bases.forEach((b) => {
+    if (seen.has(b.p)) return;
+    seen.add(b.p);
+    const cat = E.catalog(b.n, 100), im = (b.im || '').split('\n').filter(Boolean).map((l) => top(l) + ' (implicit)').join('\n');
+    const head = 'Item Class: X\nRarity: Rare\nBlight Loop\n' + (b.g || b.n) + '\n--------\nItem Level: 100\n--------\n';
+    [0, 1].forEach((s) => cat.sides[s].forEach((F) => E.tierOptions(cat, F.f).forEach((o) => {
+      const x = E.modText(o.mi).replace(/–/g, '-'), tier = /T(\d+)/.exec(o.label);
+      const how = { lich: 'Desecrated ', other: 'Desecrated ', alloy: 'Crafted ', essence: 'Crafted ', blood: 'Bloodforged ' }[o.kind] || '';
+      const full = E.importItem(head + (im ? '{ Implicit Modifier }\n' + im + '\n--------\n' : '') + '{ ' + how + (s ? 'Suffix' : 'Prefix') + ' Modifier "Y"' + (tier ? ' (Tier: ' + tier[1] + ')' : '') + ' }\n' + both(x).split(' / ').join('\n'));
+      n += 1;
+      if (!full.mods[0] || full.mods[0].mi !== o.mi) wrong.add(x);
+      if (x.includes(' / ')) return;
+      const plain = E.importItem(head + (im ? im + '\n--------\n' : '') + top(x) + (/^(Desecrated|Crafted) $/.test(how) ? ' (' + how.trim().toLowerCase() + ')' : ''));
+      if (!plain.mods[0] || E.famName(D.mods[plain.mods[0].mi][1]) !== F.name) wrongPlain.add(x);
+    })));
+  });
+  assert.ok(n > 12000, n + ' mods pasted');
+  // two of the Well's mods read exactly the same
+  assert.deepEqual([...wrong], ['(8-15)% increased Cost Efficiency of Attacks']);
+  assert.deepEqual([...wrongPlain], []);
+});
+
+test('import: a line follows the number it rolled, and a minus sign belongs to it', () => {
+  const item = (base, line) => E.importItem('Item Class: X\nRarity: Rare\nDoom Fingers\n' + base + '\n--------\nItem Level: 82\n--------\n' + line).mods.map((m) => [m.s, m.kind, E.modText(m.mi).replace(/–/g, '-')]);
+  const two = [[0, 'lich', 'Warcries Empower (1-2) additional Attacks']];
+  assert.deepEqual(item('Maji Talisman', '{ Desecrated Prefix Modifier "Y" }\nWarcries Empower 2(1-2) additional Attacks'), two);
+  assert.deepEqual(item('Maji Talisman', '{ Desecrated Prefix Modifier "Y" }\nWarcries Empower an additional Attack'), two);
+  assert.deepEqual(item('Maji Talisman', 'Warcries Empower an additional Attack'), [[1, 'roll', 'Warcries Empower an additional Attack']], 'without a tag, the one that rolls');
+  assert.deepEqual(item('Siege Crossbow', 'Grenade Skills have +2 Cooldown Uses'), [[1, 'roll', 'Grenade Skills have +2 Cooldown Uses']]);
 });

@@ -1532,7 +1532,11 @@
     function tmplCase(line) {
       return line.replace(/\(-?\d+(?:\.\d+)?--?\d+(?:\.\d+)?\)|-?\d+(?:\.\d+)?/g, '#').replace(/\s+/g, ' ').trim();
     }
-    function tmplText(line) { return tmplCase(line).toLowerCase(); }
+    /* For matching. A line's wording follows the number rolled ("Empower an additional Attack", "Empower 2 additional
+       Attacks"), so "an additional" counts as a number and these words lose their plural. A minus sign belongs to its number. */
+    function tmplText(line) {
+      return tmplCase(line).toLowerCase().replace(/\ban additional\b/g, '# additional').replace(/\b(time|use|attack|projectile|bolt)s\b/g, '$1').replace(/-#/g, '#');
+    }
     /* The game's base names -> the app's. Three Two-Stone Rings share one name in the game, for instance: the app adds
        what tells them apart, so a pasted item picks by its implicit, then by the level its item level allows. Names from
        before patch 1.0 work too. */
@@ -1582,10 +1586,10 @@
     function successor(cat, id) {
       var g = cat ? oldMod(id) : null;
       if (!g) return null;
-      var by = byText(cat), k = tmplText(g[1]), F = by[g[0]].get(k) || by[1 - g[0]].get(k), same = !!F;
+      var by = byText(cat), k = tmplText(g[1]), F = (by[g[0]].get(k) || by[1 - g[0]].get(k) || [])[0], same = !!F;
       if (!F) {
         var lk = looseText(k);
-        [g[0], 1 - g[0]].forEach(function (s) { if (!F) by[s].forEach(function (x, t) { if (!F && looseText(t) === lk) F = x; }); });
+        [g[0], 1 - g[0]].forEach(function (s) { if (!F) by[s].forEach(function (x, t) { if (!F && looseText(t) === lk) F = x[0]; }); });
       }
       if (!F) return null;
       var opts = tierOptions(cat, F.f).filter(function (o) { return o.kind === 'roll'; });
@@ -1607,13 +1611,16 @@
       var s = tmplCase(g[1]).split(' / ').map(cleanLine).join(' + ');
       return s.charAt(0).toUpperCase() + s.slice(1);
     }
+    /* Per side, line -> the families that read like it (a rolled mod and a desecrated or crafted one can share a line). */
     function byText(cat) {
-      return [0, 1].map(function (s) {
+      if (!cat.lines) cat.lines = [0, 1].map(function (s) {
         var m = new Map();
-        cat.sides[s].forEach(function (F) { var k = F.t.toLowerCase(); if (!m.has(k)) m.set(k, F); });
-        cat.sides[s].forEach(function (F) { tierOptions(cat, F.f).forEach(function (o) { var k = tmplText(MODS[o.mi].x); if (!m.has(k)) m.set(k, F); }); });
+        function put(k, F) { var l = m.get(k); if (!l) m.set(k, [F]); else if (l.indexOf(F) < 0) l.push(F); }
+        cat.sides[s].forEach(function (F) { put(tmplText(F.t), F); });
+        cat.sides[s].forEach(function (F) { tierOptions(cat, F.f).forEach(function (o) { put(tmplText(MODS[o.mi].x), F); }); });
         return m;
       });
+      return cat.lines;
     }
     function importItem(text) {
       var lines = String(text || '').replace(/\r/g, '').split('\n').map(function (l) { return l.replace(/\s+—\s+Unscalable Value\s*$/, '').trim(); });
@@ -1643,25 +1650,34 @@
       var used = new Set();
       function add(sides, vals, info) {
         var joined = vals.map(rangeText).join(' / '), key = tmplText(joined);
-        var F = null;
-        sides.forEach(function (s) { if (!F && byT[s].has(key)) F = byT[s].get(key); });
-        if (!F) { out.skipped.push(vals.join(' / ')); return; }
-        if (used.has(F.f)) return;
+        var low = joined.toLowerCase(), all = [];
+        sides.forEach(function (s) { all = all.concat(byT[s].get(key) || []); });
+        if (!all.length) { out.skipped.push(vals.join(' / ')); return; }
+        all = all.filter(function (x) { return !used.has(x.f); });
+        if (!all.length) return;
+        var v = parseFloat((vals[0].match(/-?\d+(?:\.\d+)?/) || [])[0]);
+        function exact(x) { return MODS[x.mi].x.toLowerCase() === low; }
+        function holds(x) {   // Ctrl+C has no ranges: the tier whose range holds the first value
+          var r = /(-?)\((-?\d+(?:\.\d+)?)-(-?\d+(?:\.\d+)?)\)/.exec(MODS[x.mi].x);
+          if (!r) return false;
+          var a = parseFloat(r[2]) * (r[1] ? -1 : 1), b = parseFloat(r[3]) * (r[1] ? -1 : 1);
+          return v >= Math.min(a, b) && v <= Math.max(a, b);
+        }
+        // several mods can read the same: the one that gets onto an item the way the line says, then the one this value fits
+        var kinds = info.crafted ? /^(alloy|essence)$/ : info.desec ? /^(lich|other)$/ : info.blood ? /^blood$/ : /^(roll|tree|rune)$/;
+        function fit(F) {
+          var l = tierOptions(cat, F.f), same = l.filter(exact), near = same.length ? same : l.filter(holds);
+          return (near.length ? 1 : 0) + ((near.length ? near : l).some(function (x) { return kinds.test(x.kind); }) ? 2 : 0) + (same.length ? 1 : 0);
+        }
+        var F = all.length < 2 ? all[0] : all.map(function (x, i) { return { F: x, n: fit(x), i: i }; }).sort(function (a, b) { return b.n - a.n || a.i - b.i; })[0].F;
         used.add(F.f);
-        var opts = tierOptions(cat, F.f), low = joined.toLowerCase();
-        var o = opts.find(function (x) { return MODS[x.mi].x.toLowerCase() === low; });
+        var opts = tierOptions(cat, F.f), ex = opts.filter(exact);
+        var o = ex.find(function (x) { return kinds.test(x.kind); }) || ex[0];
         if (!o && info.crafted) o = opts.find(function (x) { return x.kind === 'alloy' || x.kind === 'essence'; });
         if (!o && info.desec) o = opts.find(function (x) { return x.kind === 'lich' || x.kind === 'other'; });
         var rolls = opts.filter(tierKind);
         if (!o && info.tier) o = rolls.find(function (x) { return x.label === 'T' + info.tier; });
-        if (!o) {
-          // Ctrl+C has no ranges: the tier whose range holds the first value
-          var v = parseFloat((vals[0].match(/-?\d+(?:\.\d+)?/) || [])[0]);
-          o = rolls.find(function (x) {
-            var r = /\((-?\d+(?:\.\d+)?)-(-?\d+(?:\.\d+)?)\)/.exec(MODS[x.mi].x);
-            return r && v >= parseFloat(r[1]) && v <= parseFloat(r[2]);
-          });
-        }
+        if (!o) o = rolls.find(holds);
         o = o || opts[0];
         // an Otherworldly mod is desecrated from an Altered Collarbone, or crafted on what the Genesis Tree grew
         out.mods.push({ s: F.s, mi: o.mi, kind: o.kind, crafted: !!info.crafted || o.kind === 'alloy' || o.kind === 'essence', desec: !!info.desec || o.kind === 'lich' || (o.kind === 'other' && !info.crafted), fract: !!info.fract || o.kind === 'blood', text: vals.join(' / ') });
@@ -1677,7 +1693,7 @@
               flush();
               var side = /\bPrefix\b/.test(l) ? [0] : /\bSuffix\b/.test(l) ? [1] : /\b(Implicit|Enchant\w*|Rune|Unique|Corrupted)\b/.test(l) ? null : [0, 1];
               var t = /\(Tier:\s*(\d+)\)/.exec(l);
-              cur = { sides: side, vals: [], crafted: /\bCrafted\b/.test(l), desec: /\bDesecrated\b/.test(l), fract: /\b(Fractured|Bloodforged)\b/.test(l), tier: t ? parseInt(t[1], 10) : null };
+              cur = { sides: side, vals: [], crafted: /\bCrafted\b/.test(l), desec: /\bDesecrated\b/.test(l), fract: /\b(Fractured|Bloodforged)\b/.test(l), blood: /\bBloodforged\b/.test(l), tier: t ? parseInt(t[1], 10) : null };
               return;
             }
             if (cur) { if (!ITEM_TAGS.test(l)) cur.vals.push(l); else if (cur.sides) cur.vals.push(l.replace(ITEM_TAGS, '')); return; }
@@ -1686,9 +1702,8 @@
           // Ctrl+C: any line that reads like one of the base's mods
           var tag = ITEM_TAGS.exec(l);
           if (tag && /^(implicit|rune|enchant|enchanted|augmented)$/i.test(tag[1])) return;
-          if (/^[A-Z][\w' ]*:\s/.test(l)) return;   // properties: Armour: 36, Requires: ...
           var plain = l.replace(ITEM_TAGS, ''), k = tmplText(plain);
-          if (!byT[0].has(k) && !byT[1].has(k)) return;
+          if (!byT[0].has(k) && !byT[1].has(k)) return;   // properties too: Armour: 36, Requires: ...
           add([0, 1], [plain], { crafted: tag && /crafted/i.test(tag[1]), desec: tag && /desecrated/i.test(tag[1]), fract: tag && /fractured/i.test(tag[1]) });
         });
         if (advanced) flush();
@@ -1727,7 +1742,7 @@
       var byT = byText(cat), single = new Set(), hybrids = [];
       [0, 1].forEach(function (s) {
         cat.sides[s].forEach(function (F) {
-          var k = F.t.toLowerCase();
+          var k = tmplText(F.t);
           if (k.indexOf(' / ') > -1) hybrids.push(F); else single.add(k);
         });
       });
@@ -1735,9 +1750,9 @@
       function nums(t) { return (t.replace(/\((-?\d+(?:\.\d+)?)-(-?\d+(?:\.\d+)?)\)/g, '$1').match(/-?\d+(?:\.\d+)?/g) || []).map(parseFloat); }
       // each value slot of a tier's text: "(120-149)" or a fixed number
       function slotsOf(x) {
-        var r = [], re = /\((-?\d+(?:\.\d+)?)-(-?\d+(?:\.\d+)?)\)|(-?\d+(?:\.\d+)?)/g, m;
-        while ((m = re.exec(x))) r.push(m[3] !== undefined ? [parseFloat(m[3]), parseFloat(m[3])] : [parseFloat(m[1]), parseFloat(m[2])]);
-        return r;
+        var r = [], re = /(-?)\((-?\d+(?:\.\d+)?)-(-?\d+(?:\.\d+)?)\)|(-?\d+(?:\.\d+)?)/g, m;
+        while ((m = re.exec(x))) r.push(m[4] !== undefined ? [parseFloat(m[4]), parseFloat(m[4])] : m[1] ? [-parseFloat(m[2]), -parseFloat(m[3])] : [parseFloat(m[2]), parseFloat(m[3])]);
+        return r.map(function (y) { return y[0] <= y[1] ? y : [y[1], y[0]]; });
       }
       function slots(mi) { return slotsOf(MODS[mi].x); }
       function holds(mi, vs) {
@@ -1748,6 +1763,12 @@
       function lo(mi) { return sumOf(slots(mi).map(function (r) { return r[0]; })); }
       function hi(mi) { return sumOf(slots(mi).map(function (r) { return r[1]; })); }
       function famHolds(F, vs) { return tierOptions(cat, F.f).some(function (x) { return holds(x.mi, vs); }); }
+      function tiered(F) { return tierOptions(cat, F.f).some(tierKind); }
+      // the family a line means on a side when several read like it: one its value fits, one that rolls, the first
+      function readsAs(s, r) {
+        var l = byT[s].get(r.k) || [], vs = nums(r.t);
+        return l.length < 2 ? l[0] : l.slice().sort(function (a, b) { return (famHolds(b, vs) - famHolds(a, vs)) || (tiered(b) - tiered(a)); })[0];
+      }
       // the tier a line asks for, and whether its value is above or below what the tiers give
       function tierFor(F, vs) {
         var opts = tierOptions(cat, F.f), rolls = opts.filter(tierKind);
@@ -1800,11 +1821,11 @@
          whose value fits the hybrid's slot is taken first. */
       function singleFits(r) {
         var vs = nums(r.t);
-        return [byT[0].get(r.k), byT[1].get(r.k)].some(function (G) { return G && G.t.indexOf(' / ') < 0 && famHolds(G, vs); });
+        return [0, 1].some(function (s) { return (byT[s].get(r.k) || []).some(function (G) { return G.t.indexOf(' / ') < 0 && famHolds(G, vs); }); });
       }
       hybrids.forEach(function (F) {
         if (used.has(F.f)) return;
-        var parts = F.t.toLowerCase().split(' / '), pick = [];
+        var parts = tmplText(F.t).split(' / '), pick = [];
         var partSlots = tierOptions(cat, F.f).map(function (o) { return MODS[o.mi].x.split(' / ').map(slotsOf); });
         for (var p = 0; p < parts.length; p++) {
           var cand = rows.map(function (r, i) { return i; }).filter(function (i) { return !rows[i].claimed && !rows[i].gone && pick.indexOf(i) < 0 && rows[i].k === parts[p]; });
@@ -1823,14 +1844,14 @@
         rows[pick[0]].t = joined; rows[pick[0]].k = tmplText(joined); rows[pick[0]].c = [F];
         pick.slice(1).forEach(function (j) { rows[j].gone = true; });
       });
-      rows.forEach(function (r) { if (!r.c) r.c = [byT[0].get(r.k), byT[1].get(r.k)].filter(Boolean); });
+      rows.forEach(function (r) { if (!r.c) r.c = [readsAs(0, r), readsAs(1, r)].filter(Boolean); });
       // one-sided mods take their family; then a mod both sides roll goes where its value fits, then where there's room
       [1, 2].forEach(function (pass) {
         rows.forEach(function (r) {
           if (r.gone || r.F || (pass === 1) !== (r.c.length === 1)) return;
           var vs = nums(r.t);
           var c = r.c.filter(function (F) { return !used.has(F.f); }).sort(function (a, b) {
-            return (famHolds(b, vs) - famHolds(a, vs)) || ((per[a.s] < cat.caps[a.s] ? 0 : 1) - (per[b.s] < cat.caps[b.s] ? 0 : 1)) || (a.s - b.s);
+            return (famHolds(b, vs) - famHolds(a, vs)) || ((per[a.s] < cat.caps[a.s] ? 0 : 1) - (per[b.s] < cat.caps[b.s] ? 0 : 1)) || (tiered(b) - tiered(a)) || (a.s - b.s);
           });
           if (c[0]) { r.F = c[0]; used.add(c[0].f); per[c[0].s] += 1; }
         });
