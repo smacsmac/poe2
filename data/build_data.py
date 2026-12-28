@@ -6,55 +6,105 @@ import json, os, re, collections
 HERE = os.path.dirname(os.path.abspath(__file__))
 R = json.load(open(os.path.join(HERE, 'raw.json')))
 M, V, E, B = R['mods'], R['veiled'], R['ess'], R['bases']
+BLOOD, ANVIL, RENAMED = R.get('blood') or {}, R.get('anvil') or {}, R.get('renamed') or {}
 
 CLASSES = [
-  # id, name, group, matcher, essence class, bone
-  ('helmet','Helmet','Armour', lambda n,b: b['type']=='Helmet', 'Helmet','Rib'),
-  ('body','Body Armour','Armour', lambda n,b: b['type']=='Body Armour', 'Body Armour','Rib'),
-  ('gloves','Gloves','Armour', lambda n,b: b['type']=='Gloves', 'Gloves','Rib'),
-  ('boots','Boots','Armour', lambda n,b: b['type']=='Boots', 'Boots','Rib'),
-  ('shield','Shield','Off-hand', lambda n,b: b['type']=='Shield' and not b['tags'].get('buckler'), 'Shield','Rib'),
-  ('buckler','Buckler','Off-hand', lambda n,b: b['type']=='Shield' and b['tags'].get('buckler'), 'Buckler','Rib'),
-  ('focus','Focus','Off-hand', lambda n,b: b['type']=='Focus', 'Focus','Rib'),
-  ('quiver','Quiver','Off-hand', lambda n,b: b['type']=='Quiver', 'Quiver','Jawbone'),
-  ('ring','Ring','Jewellery', lambda n,b: b['type']=='Ring', 'Ring','Collarbone'),
-  ('amulet','Amulet','Jewellery', lambda n,b: b['type']=='Amulet', 'Amulet','Collarbone'),
-  ('belt','Belt','Jewellery', lambda n,b: b['type']=='Belt', 'Belt','Collarbone'),
-  ('wand','Wand','Caster weapon', lambda n,b: b['type']=='Wand', 'Wand','Jawbone'),
-  ('staff','Staff','Caster weapon', lambda n,b: b['type']=='Staff' and not b['tags'].get('warstaff'), 'Staff','Jawbone'),
-  ('sceptre','Sceptre','Caster weapon', lambda n,b: b['type']=='Sceptre', 'Sceptre','Jawbone'),
-  ('bow','Bow','Martial weapon', lambda n,b: b['type']=='Bow', 'Bow','Jawbone'),
-  ('crossbow','Crossbow','Martial weapon', lambda n,b: b['type']=='Crossbow', 'Crossbow','Jawbone'),
-  ('spear','Spear','Martial weapon', lambda n,b: b['type']=='Spear', 'Spear','Jawbone'),
-  ('mace1','One Hand Mace','Martial weapon', lambda n,b: b['type']=='One Hand Mace', 'One Hand Mace','Jawbone'),
-  ('mace2','Two Hand Mace','Martial weapon', lambda n,b: b['type']=='Two Hand Mace', 'Two Hand Mace','Jawbone'),
-  ('qstaff','Quarterstaff','Martial weapon', lambda n,b: b['type']=='Staff' and b['tags'].get('warstaff'), 'Warstaff','Jawbone'),
-  ('talisman','Talisman','Martial weapon', lambda n,b: b['type']=='Talisman', 'Talisman','Jawbone'),
+  # id, name, group, PoB base types, essence class, bone
+  ('helmet','Helmet','Armour', ['Helmet'], 'Helmet','Rib'),
+  ('body','Body Armour','Armour', ['Body Armour'], 'Body Armour','Rib'),
+  ('gloves','Gloves','Armour', ['Gloves'], 'Gloves','Rib'),
+  ('boots','Boots','Armour', ['Boots'], 'Boots','Rib'),
+  # 1.0 split shields into three item classes. They take the same essences, alloys and bones, so they stay one slot here
+  ('shield','Shield','Off-hand', ['Tower Shield','Crest Shield','Targe'], 'TowerShield','Rib'),
+  ('buckler','Buckler','Off-hand', ['Buckler'], 'Buckler','Rib'),
+  ('focus','Focus','Off-hand', ['Focus'], 'Focus','Rib'),
+  ('quiver','Quiver','Off-hand', ['Quiver'], 'Quiver','Jawbone'),
+  ('ring','Ring','Jewellery', ['Ring'], 'Ring','Collarbone'),
+  ('amulet','Amulet','Jewellery', ['Amulet'], 'Amulet','Collarbone'),
+  ('belt','Belt','Jewellery', ['Belt'], 'Belt','Collarbone'),
+  ('wand','Wand','Caster weapon', ['Wand'], 'Wand','Jawbone'),
+  ('staff','Staff','Caster weapon', ['Staff'], 'Staff','Jawbone'),
+  ('sceptre','Sceptre','Caster weapon', ['Sceptre'], 'Sceptre','Jawbone'),
+  ('bow','Bow','Martial weapon', ['Bow'], 'Bow','Jawbone'),
+  ('crossbow','Crossbow','Martial weapon', ['Crossbow'], 'Crossbow','Jawbone'),
+  ('spear','Spear','Martial weapon', ['Spear'], 'Spear','Jawbone'),
+  ('mace1','One Hand Mace','Martial weapon', ['One Hand Mace'], 'One Hand Mace','Jawbone'),
+  ('mace2','Two Hand Mace','Martial weapon', ['Two Hand Mace'], 'Two Hand Mace','Jawbone'),
+  ('qstaff','Quarterstaff','Martial weapon', ['Quarterstaff'], 'Warstaff','Jawbone'),
+  ('talisman','Talisman','Martial weapon', ['Talisman'], 'Talisman','Jawbone'),
+  # New in 1.0. Axes, claws and flails are in the game files too, but nothing drops them yet
+  ('sword1','One Hand Sword','Martial weapon', ['One Hand Sword'], 'One Hand Sword','Jawbone'),
+  ('sword2','Two Hand Sword','Martial weapon', ['Two Hand Sword'], 'Two Hand Sword','Jawbone'),
+  ('dagger','Dagger','Martial weapon', ['Dagger'], 'Dagger','Jawbone'),
+  ('trap','Trap','Martial weapon', ['Trap'], 'TrapTool','Jawbone'),
 ]
 ARMOUR = ['helmet','body','gloves','boots','shield','buckler','focus']
 JEWEL = ['ring','amulet','belt']
-MARTIAL = ['bow','crossbow','spear','mace1','mace2','qstaff','talisman']
+MARTIAL = ['bow','crossbow','spear','mace1','mace2','qstaff','talisman','sword1','sword2','dagger','trap']
 CASTER = ['wand','staff','sceptre']
 WEAPONS = MARTIAL + CASTER
 def each(cs, ids): return {c: list(ids) for c in cs}
+# Which alloy adds what where (the list on poe2db.tw/us/Stackable_Currency, patch 1.0.1)
 ALLOYS = [
  ('Runic Alloy', {'ring':['AlloyMaximumRunicWard1'], 'amulet':['AlloyMaximumRunicWardPercent1'], 'belt':['AlloyRunicWardRechargeRate1']}),
- ('Adaptive Alloy', {'staff':['AlloyDamageAsExtraFireTwoHandWhileMissingRunicWard1'], 'wand':['AlloyDamageAsExtraFireWhileMissingRunicWard1'], 'gloves':['AlloyAttackSpeedIfMissingWardRecently1']}),
+ ('Adaptive Alloy', {'staff':['AlloyDamageAsExtraFireTwoHandWhileMissingRunicWard1'], 'wand':['AlloyDamageAsExtraFireWhileMissingRunicWard1'], 'sceptre':['X:AlloyPuppetMasterOnCommand1'], 'gloves':['AlloyAttackSpeedIfMissingWardRecently1']}),
  ('Protective Alloy', {**each(WEAPONS,['AlloyMaximumRunicWardWeapon1']), 'belt':['AlloyRecoverRunicWardOnCharmUse1'], 'shield':['AlloyRunicWardOnBlock1'], 'buckler':['AlloyRunicWardOnBlock1']}),
  ('Expansive Alloy', {'gloves':['AlloyRemnantPickupRange1'], 'body':['AlloyPresenceAreaOfEffect1'], 'helmet':['AlloyManaCostEfficiency1'], 'boots':['AlloyTemporaryMinionSkillLimit1']}),
- ('Swift Alloy', {'gloves':['AlloyCastSpeedGloves1'], 'ring':['AlloyAttackSpeedRing1'], 'belt':['AlloyFlaskChargesPerSecond1'], **each(['shield','buckler','focus'],['AlloyTotemPlacementSpeed1'])}),
+ ('Swift Alloy', {'gloves':['AlloyCastSpeedGloves1'], 'ring':['AlloyAttackSpeedRing1'], **each(['shield','buckler','focus'],['AlloyTotemPlacementSpeed1'])}),
  ('Cyclonic Alloy', {'body':['AlloyReducedSlowPotency1'], 'boots':['AlloySkillEffectDuration1'], 'gloves':['AlloyDamagingAilmentDuration1'], 'helmet':['AlloyArchonDuration1']}),
  ('Prismatic Alloy', {'gloves':['AlloyElementalPenetration1'], **each(MARTIAL,['AlloyAilmentMagnitude1']), **each(['focus','staff','wand'],['AlloyExposureEffect1']), 'sceptre':['AlloyMinionDamagingAilmentMagnitude1']}),
- ('Mystic Alloy', {'helmet':['AlloySpellAreaOfEffect1'], 'gloves':['AlloyAttackAreaOfEffect1'], 'boots':['AlloySpiritOnBoots1'], 'quiver':['AlloyChanceToChain1'], **each(['wand','staff'],['AlloyMaximumElementalInfusions1'])}),
- ('Sovereign Alloy', {**each(WEAPONS,['AlloyEffectOfSocketedAugments1']), **each(ARMOUR,['AlloyLocalWardIncreasePercent1','AlloyLocalWardIncreasePercent2']), **each(JEWEL,['AlloyEffectOfResistanceMods1'])}),
- ('Celestial Alloy', {**each(['staff','wand'],['AlloySpellLevelManaHybrid1']), **each(MARTIAL,['AlloyAccuracyAttackSpeedHybrid1'])}),
- ('Transcendent Alloy', {'staff':['AlloyCastSpeedDamageAsExtraColdHybrid1'], **each(MARTIAL,['AlloyAttributeIncreasedLocalPhysicalDamageHybrid1'])}),
+ ('Mystic Alloy', {'helmet':['AlloySpellAreaOfEffect1'], 'gloves':['AlloyAttackAreaOfEffect1'], 'boots':['AlloySpiritOnBoots1'], 'quiver':['AlloyChanceToChain1'], **each(CASTER,['AlloyMaximumElementalInfusions1'])}),
+ ('Sovereign Alloy', {**each(WEAPONS,['AlloyEffectOfSocketedAugments1']), **each(ARMOUR,['AlloyLocalWardIncreasePercent1']), **each(JEWEL,['AlloyEffectOfResistanceMods1'])}),
+ ('Celestial Alloy', {**each(['staff','wand'],['AlloySpellLevelManaHybrid1']), **each(MARTIAL,['AlloyAccuracyCritChanceHybrid1'])}),
+ ('Transcendent Alloy', {'staff':['AlloyCastSpeedDamageAsExtraColdHybrid1'], **each(['focus','wand'],['AlloyCastSpeedDamageAsExtraColdHybridOneHand1']), **each(MARTIAL,['AlloyAttributeIncreasedLocalPhysicalDamageHybrid1'])}),
  ("The Runebinder's Alloy", {'staff':['AlloyNaturesArchon1'], 'wand':['AlloyElementalSkillLimit1'], 'sceptre':['AlloyPuppeteerStacks1'], 'crossbow':['AlloyBallistaLimit1'], 'bow':['AlloyMarkEffect']}),
  ("The Runefather's Alloy", {**each(['mace1','mace2'],['AlloyRetainGlory1']), 'qstaff':['AlloyBellLimit1'], 'spear':['AlloyMeleeStrikeRange1'], 'talisman':['AlloyLightningDamageIgnites1']}),
 ]
-DROP = {'genesis_tree_caster','genesis_tree_minion','not_for_sale','demigods'}
+# Mods the game has and PoB's files don't yet (side, level, text and range from poe2db.tw)
+def extra(side, level, group, tags, text): return {'type':side,'level':level,'group':group,'modTags':tags,'_lines':[text]}
+PUPPET = '%s%% Surpassing Chance to gain a Puppet Master stack whenever you use a Command Skill'
+EXTRA = {
+ 'X:AlloyPuppetMasterOnCommand1': extra('Prefix', 25, 'MinionGainPuppetMasterOnCommand', ['minion'], PUPPET % '(30-50)'),
+ 'X:EssenceGrantedPassive': extra('Prefix', 1, 'EssenceGrantedPassive', [], 'Allocates a random Notable Passive Skill'),
+ 'X:MinionPuppetMasterOnCommand1': extra('Suffix', 55, 'MinionGainPuppetMasterOnCommand', ['minion'], PUPPET % '(20-35)'),
+ 'X:MinionPuppetMasterOnCommand2': extra('Suffix', 75, 'MinionGainPuppetMasterOnCommand', ['minion'], PUPPET % '(36-50)'),
+}
+# The ones among them that roll like any other mod: weight key -> ids (patch 1.0.1 added two to sceptres)
+EXTRA_ROLL = {'sceptre': ['X:MinionPuppetMasterOnCommand1', 'X:MinionPuppetMasterOnCommand2']}
+# Mods whose text the files leave as code
+FIX_TEXT = {
+ 'AbyssModShieldUlamanSuffixLightningTakenAsPhysAndGlancingWhileActiveBlocking':
+   ['(30-40)% of Physical damage taken as Lightning damage while Blocking', 'You take +(8-15)% of damage from Blocked Hits while Blocking'],
+ 'ConquerorsBeltMagebloodLegacy1': ["Grants a random Mage's Legacy (one of 14)"],
+}
+for t in (M, V, BLOOD):
+    for k, l in FIX_TEXT.items():
+        if k in t: t[k]['_lines'] = l
+    for m in t.values():   # the game's wording, so a pasted item matches
+        m['_lines'] = [re.sub(r'Spirit Reservation Efficiency$', 'Spirit Reservation Efficiency of Skills', l) for l in m.get('_lines') or []]
+# The two essences patch 1.0.1 added (removes a random mod, adds its own)
+SANGUAR = [
+ ('Essence of the Sanguar', each(['staff','wand'], ['EssenceVampireCorruptedBloodWithEmpoweredSpells1'])),
+ ('Bloodbound Essence', each(MARTIAL, ['EssenceVampireCorruptedBloodWithCriticalHits1'])),
+]
+# Runes that let an item roll an extra set of mods once socketed ("Can roll Marksman modifiers")
+UNLOCK = [
+ # rune, set name, weight key, classes
+ ("Vorana's Carnage", 'Berserking', 'berserking', ['helmet']),
+ ("Medved's Tending", 'Soul', 'soul', ['body']),
+ ("Kolr's Hunt", 'Marksman', 'marksman', ['gloves']),
+ ("Katla's Gloom", 'Decay', 'decay', ['gloves']),
+ ("Uhtred's Sidereus", 'Chronomancy', 'chronomancy', ['boots']),
+ ("Thrud's Might", 'Destruction', 'destruction', WEAPONS),
+]
+# Which Bloodvial puts which Bloodforged mods on an item (PoB's modTags)
+VIAL = {'conquerors_karui_mod':'Komaki','conquerors_ezomyte_mod':'Eldra','conquerors_maraketh_mod':'Rithva','conquerors_vampire_mod':'Sevira'}
+# The Genesis Tree's caster and minion mods hang on two tags every ring and belt carries. They don't roll like the
+# others (only the tree crafts them), so the tags stay out of the pools and the mods get their own list (gen).
+GENESIS = {'genesis_tree_caster':'Caster', 'genesis_tree_minion':'Minion'}
+DROP = set(GENESIS) | {'not_for_sale','demigods','runeforged'}
 KEYS = set()
-for m in list(M.values()) + list(V.values()):
+for m in list(M.values()) + list(V.values()) + list(BLOOD.values()):
     for k in m.get('weightKey') or []: KEYS.add(k)
 LICH = {'amanamu_mod':'Amanamu','ulaman_mod':'Ulaman','kurgal_mod':'Kurgal'}
 
@@ -65,31 +115,74 @@ def first_weight(m, tags):
     return 0
 
 # ---- bases
-bases = []
-cls_of = {}
-for cid, cname, grp, match, ecls, bone in CLASSES:
-    for n, b in sorted(B.items()):
-        if b.get('hidden') or n.startswith('Runemastered') or n.startswith('Runeforged'): continue
-        if set(b['tags']) & {'not_for_sale','demigods'}: continue
-        if not match(n, b): continue
-        cls_of[n] = cid
-        bases.append((cid, n, b))
+# Since 1.0 the files key bases by metadata id, and some names are shared by several bases (three Two-Stone Rings, two
+# Studded Boots). The app needs one name per base, so those get their implicit or level after the name. g keeps the name
+# the game shows, to import items; alias maps names from older saves.
+def words_of(b):
+    im = b.get('implicit') or ''
+    m = re.search(r'% to (\w+(?: and \w+)?) Resistances?', im)
+    if m: return m.group(1)
+    m = re.search(r'Purity of \w+', im)
+    if m: return m.group(0)
+    if 'Bejewelled' in im: return 'jewel sockets'
+    return None
+bases = []   # (class id, app name, metadata id, base)
+taken = {}
+for cid, cname, grp, types, ecls, bone in CLASSES:
+    named = collections.defaultdict(list)
+    for mid, b in sorted(B.items()):
+        n = b['name']
+        if b.get('hidden') or b['type'] not in types or n.startswith('Runemastered') or n.startswith('Runeforged'): continue
+        if set(b['tags']) & {'not_for_sale','demigods'} or 'Demigod' in mid: continue
+        named[n].append((mid, b))
+    for n, l in sorted(named.items()):
+        if len(l) == 1:
+            bases.append((cid, n) + l[0]); continue
+        labels = [words_of(b) for _, b in l]
+        if all(labels) and len(set(labels)) == len(l):
+            for (mid, b), w in zip(l, labels): bases.append((cid, n + ' (' + w + ')', mid, b))
+            continue
+        # the same base at two levels, or one plain and one marked: the higher (or plain) one keeps the name
+        l.sort(key=lambda x: (words_of(x[1]) is not None, -x[1]['req'].get('level', 0), x[0]))
+        for i, (mid, b) in enumerate(l):
+            bases.append((cid, n if i == 0 else n + ' (' + (words_of(b) or 'level %d' % b['req'].get('level', 0)) + ')', mid, b))
+names = [x[1] for x in bases]
+assert len(names) == len(set(names)), [n for n, c in collections.Counter(names).items() if c > 1]
+# Names from before 1.0 (or a shared name that used to mean one of them) -> the app's name now
+alias = {}
+for old, new in RENAMED.items():
+    if not old.startswith('Rune') and old not in names and new in names: alias[old] = new
+for n, w in [('Two-Stone Ring','Cold and Lightning'), ('Shrouded Mail','Lightning'), ('Tournament Mail','Lightning'), ('Shrine Sceptre','Purity of Fire')]:
+    assert n + ' (' + w + ')' in names, n
+    alias[n] = n + ' (' + w + ')'
+for old, new in [('Purity of Cold','Purity of Ice'), ('Purity of Lighting','Purity of Lightning')]:
+    alias['Shrine Sceptre (' + old + ')'] = 'Shrine Sceptre (' + new + ')'
+# Two bases now share the name Studded Boots; the level 28 one was called Steeltoe Boots
+assert 'Studded Boots (level 28)' in names
+alias['Steeltoe Boots'] = 'Studded Boots (level 28)'
 
-# "Can roll Ring Modifiers" (Grasping Mail and its Verisium Anvil versions) gives the item the ring tag
-# (ItemCanAlsoRollRingMods in PoB's ModItemExclusive), so ring mods roll on it too.
+# "Can roll Ring Modifiers" (Grasping Mail and its Verisium Anvil versions) gives the item the ring tag and the Genesis
+# Tree's caster and minion tags (ItemCanAlsoRollRingMods in PoB's ModItemExclusive, and poe2db's pool for it), so ring
+# mods roll on it too, the ones only the Genesis Tree puts on rings included.
 RING_IMPLICIT = 'Can roll Ring Modifiers'
+RING_TAGS = {'ring'} | set(GENESIS)
 def rolls_ring(b):
     return RING_IMPLICIT in (b.get('implicit') or '')
 def poolkey(b, ring=True):
-    t = set(b['tags']) | ({'ring'} if ring and rolls_ring(b) else set())
-    return frozenset((t - DROP) & KEYS)
+    t = set(b['tags']) - DROP
+    if rolls_ring(b): t = t | RING_TAGS if ring else t - RING_TAGS   # PoB's bases may carry the tags already
+    return frozenset(t & KEYS)
 
 pools = {}   # key -> index
 pool_tags = []
-for cid, n, b in bases:
+pool_cls = []
+genesis_pools = {}   # pool -> whether its bases carry the Genesis Tree's tags (every base of a pool must agree)
+for cid, n, mid, b in bases:
     for k in [poolkey(b)] + ([poolkey(b, False)] if rolls_ring(b) else []):
         if k not in pools:
-            pools[k] = len(pools); pool_tags.append(k)
+            pools[k] = len(pools); pool_tags.append(k); pool_cls.append(cid)
+        g = bool(set(b['tags']) & set(GENESIS)) and not rolls_ring(b)   # Grasping Mail rolls them outright
+        assert genesis_pools.setdefault(pools[k], g) == g, n
 
 # ---- mods
 mod_index = {}   # mod id -> idx
@@ -139,18 +232,44 @@ def add_mod(mid, m, src, lich=None):
     mod_index[mid] = len(mod_rows); mod_rows.append(row)
     return mod_index[mid]
 
+# srcBits of a mod: how it can get onto an item
+ROLL, ESS, ALLOY, LICHM, GEN, OTHER, BLOODM, RUNE = 1, 2, 4, 8, 16, 32, 64, 128
+def affix(m): return m.get('type') in ('Prefix','Suffix')
 pool_mods = [[] for _ in pool_tags]
 desec_mods = [[] for _ in pool_tags]
+gen_mods = [[] for _ in pool_tags]     # [mod, 0 caster | 1 minion]: only the Genesis Tree crafts them
+other_mods = [[] for _ in pool_tags]   # Otherworldly: an Altered Collarbone (or the Genesis Tree) can offer them
+blood_mods = [[] for _ in pool_tags]   # [mod, vial]: Bloodforged, from a Bloodvial and the Reforging Bench
+rune_mods = [{} for _ in pool_tags]    # rune -> mods it lets the item roll
 for pi, tags in enumerate(pool_tags):
+    cid = pool_cls[pi]
     for mid, m in sorted(M.items()):
-        if m.get('type') not in ('Prefix','Suffix'): continue
-        if first_weight(m, tags) > 0:
-            pool_mods[pi].append(add_mod(mid, m, 1))
+        if affix(m) and first_weight(m, tags) > 0:
+            pool_mods[pi].append(add_mod(mid, m, ROLL))
+    for key, ids in EXTRA_ROLL.items():
+        if key in tags: pool_mods[pi] += [add_mod(i, EXTRA[i], ROLL) for i in ids]
+    rolls = set(pool_mods[pi])
     for mid, m in sorted(V.items()):
-        if not mid.startswith('AbyssMod') or m.get('type') not in ('Prefix','Suffix'): continue
-        if first_weight(m, tags) > 0:
+        if not affix(m): continue
+        if mid.startswith('AbyssMod') and first_weight(m, tags) > 0:
             lich = next((LICH[t] for t in m.get('modTags', []) if t in LICH), None)
-            desec_mods[pi].append(add_mod('V:'+mid, m, 8, lich))
+            desec_mods[pi].append(add_mod('V:'+mid, m, LICHM, lich))
+        elif mid.startswith('GenesisTree') and cid in JEWEL and first_weight(m, tags | {'breach_desecration'}) > 0:
+            other_mods[pi].append(add_mod('V:'+mid, m, OTHER))
+    if genesis_pools[pi]:
+        for i, tag in enumerate(GENESIS):
+            for mid, m in sorted(M.items()):
+                if affix(m) and tag in (m.get('weightKey') or []) and first_weight(m, tags) == 0 and first_weight(m, tags | {tag}) > 0:
+                    gen_mods[pi].append([add_mod(mid, m, GEN), i])
+    for mid, m in sorted(BLOOD.items()):
+        if affix(m) and first_weight(m, tags) > 0:
+            vials = [VIAL[t] for t in m.get('modTags', []) if t in VIAL]
+            blood_mods[pi].append([add_mod('B:'+mid, m, BLOODM), ' or '.join(vials)])
+    for rune, setname, tag, cs in UNLOCK:
+        if cid not in cs: continue
+        l = [add_mod(mid, m, RUNE) for mid, m in sorted(M.items())
+             if affix(m) and tag in (m.get('weightKey') or []) and first_weight(m, tags) == 0 and first_weight(m, tags | {tag}) > 0]
+        if l: rune_mods[pi][rune] = [x for x in l if x not in rolls]
 
 # ---- essences
 ESS_CLASS = {c[4]: c[0] for c in CLASSES}
@@ -158,8 +277,8 @@ def ess_tier(name):
     if name.startswith('Lesser '): return 'lesser'
     if name.startswith('Greater '): return 'greater'
     if name.startswith('Perfect '): return 'perfect'
-    if name in ('Essence of Hysteria','Essence of Delirium','Essence of Horror','Essence of Insanity'): return 'corrupted'
-    if name in ('Essence of the Abyss','Essence of the Breach'): return None
+    if name in ('Essence of Hysteria','Essence of Delirium','Essence of Horror','Essence of Insanity','Essence of the Breach'): return 'corrupted'
+    if name == 'Essence of the Abyss': return None   # adds a Mark the next desecration replaces, not a mod
     return 'normal'
 essences = []
 for k, e in sorted(E.items()):
@@ -172,10 +291,17 @@ for k, e in sorted(E.items()):
         if mid == 'EssenceDisplayDefences3':
             cmap[cid] = 'DEF3'
             continue
-        if mid not in M: continue
-        cmap[cid] = add_mod(mid, M[mid], 2)
+        m = M.get(mid) or EXTRA.get('X:' + mid)
+        if not m: continue
+        cmap[cid] = add_mod(mid if mid in M else 'X:' + mid, m, ESS)
     if cmap:
         essences.append({'n': e['name'], 'tier': tier, 'lvl': e.get('tierLevel'), 'm': cmap})
+# The Perfect Essence of the Infinite adds one of three at random, so it's listed once per attribute with its odds (of)
+for a in ('Strength', 'Dexterity', 'Intelligence'):
+    mid = 'EssencePercent' + a + '1'
+    essences.append({'n': 'Perfect Essence of the Infinite', 'tier': 'perfect', 'lvl': M[mid]['level'], 'of': 3, 'm': {'amulet': add_mod(mid, M[mid], ESS)}})
+for name, cmap in SANGUAR:
+    essences.append({'n': name, 'tier': 'corrupted', 'lvl': max(M[i[0]]['level'] for i in cmap.values()), 'm': {c: add_mod(i[0], M[i[0]], ESS) for c, i in cmap.items()}})
 # Greater Essence of Enhancement -> per pool, the (68-79)% local defence tier
 def68 = {}
 for pi in range(len(pool_tags)):
@@ -191,28 +317,52 @@ alloys = []
 for name, cmap in ALLOYS:
     out = {}
     for c, ids in cmap.items():
-        out[c] = [add_mod(i, M[i], 4) for i in ids if i in M]
+        out[c] = [add_mod(i, {**M, **EXTRA}[i], ALLOY) for i in ids]
     alloys.append({'n': name, 'm': out})
 
 # ---- base rows
-def num(x):
-    return x
+def anvil_versions(mid, b):
+    """What the Verisium Anvil can make of a base: its own Runeforged versions (a name shared by several bases lists
+    them all, so keep the ones whose id starts with this base's), the one with the most Runic Ward first."""
+    l = []
+    for x in ANVIL.get(b['name']) or []:
+        v = B.get(x['baseTypeId'])
+        if v and not v.get('hidden') and v['name'].startswith('Runeforged') and v not in l: l.append((x['baseTypeId'], v))
+    own = [v for i, v in l if i.startswith(mid + 'Verisium')] or [v for i, v in l]
+    out = []
+    for v in own:
+        if v not in out: out.append(v)
+    out.sort(key=lambda v: -(v.get('armour') or {}).get('Ward', 0))
+    return out
+def extra_implicit(v, b):
+    """Implicit lines the Runeforged version has and the base doesn't."""
+    had = set((b.get('implicit') or '').split('\n'))
+    return [l for l in (v.get('implicit') or '').split('\n') if l and l not in had]
+GENESIS_BASE = re.compile(r'Four(Ring|Amulet|Belt)B\d')   # bases only the Genesis Tree makes
 base_rows = []
-for cid, n, b in sorted(bases, key=lambda t: (t[0], t[2].get('subType',''), t[2]['req'].get('level', 0), t[1])):
-    rf = B.get('Runeforged ' + n)
-    row = {'n': n, 'c': cid, 'sub': b.get('subType',''), 'lv': b['req'].get('level', 0),
+for cid, n, mid, b in sorted(bases, key=lambda t: (t[0], t[3].get('subType') or '', t[3]['req'].get('level', 0), t[1])):
+    sub = b.get('subType') or ''
+    if cid == 'shield': sub = b['type'] + ' · ' + sub
+    row = {'n': n, 'c': cid, 'sub': sub, 'lv': b['req'].get('level', 0),
            'rq': [b['req'].get('str',0), b['req'].get('dex',0), b['req'].get('int',0)],
            'p': pools[poolkey(b)]}
+    if b['name'] != n: row['g'] = b['name']
     if b.get('armour'): row['ar'] = b['armour']
     if b.get('weapon'): row['wp'] = b['weapon']
     if b.get('implicit'): row['im'] = b['implicit']
     if rolls_ring(b): row['rp'] = pools[poolkey(b, False)]   # its pool without the ring mods, to tell them apart
-    if rf and rf.get('armour'): row['rf'] = rf['armour']
-    if rf and rf.get('weapon') and not rf.get('armour'): row['rfw'] = rf['weapon']
+    if GENESIS_BASE.search(mid) or n.endswith('Breach Ring'): row['tree'] = 1
+    if words_of(b) == 'jewel sockets' or 'cannot gain augment' in (b.get('implicit') or '').lower(): row['ns'] = 1   # no augment sockets
+    av = anvil_versions(mid, b)
+    if av:
+        key = 'rf' if av[0].get('armour') else 'rfw'
+        row[key] = av[0].get('armour') or av[0].get('weapon')
+        if len(av) > 1:   # several versions to choose from at the Anvil
+            row['rfo'] = [{**(v.get('armour') or v.get('weapon')), **({'im': extra_implicit(v, b)} if extra_implicit(v, b) else {})} for v in av]
     base_rows.append(row)
 
 out = {
-  'src': os.environ.get('POB_SRC', 'Path of Building PoE2 data, dev branch bb52d6b (Oct 1, 2026)'),
+  'src': os.environ.get('POB_SRC') or 'Path of Building PoE2 data, dev branch ' + (R.get('pob') or 'unknown'),
   'classes': [{'id': c[0], 'n': c[1], 'g': c[2], 'bone': c[5]} for c in CLASSES],
   'bases': base_rows,
   'fams': [{k: v for k, v in f.items() if k != 'lv'} for f in fam_rows],
@@ -221,11 +371,27 @@ out = {
   'texts': texts,
   'pools': pool_mods,
   'desec': desec_mods,
+  'gen': gen_mods,
+  'other': other_mods,
+  'blood': blood_mods,
+  'rune': rune_mods,
+  'alias': alias,
   'def68': def68,
   'ess': essences,
   'alloys': alloys,
 }
+# Mods that were in the app once and that nothing puts on an item any more: id -> [side, text]. Saved crafts can still hold
+# them, and the app says what they were. Refreshing the data moves a mod here (or back) by itself.
+RETIRED = os.path.join(HERE, 'retired.json')
+DATA = os.path.join(HERE, 'data.json')
+retired = json.load(open(RETIRED)) if os.path.exists(RETIRED) else {}
+if os.path.exists(DATA):
+    last = json.load(open(DATA))
+    for mid, m in zip(last['ids'], last['mods']): retired.setdefault(mid, [m[0], last['texts'][m[3]]])
+retired = {k: v for k, v in sorted(retired.items()) if k not in mod_index}
+out['gone'] = retired
+open(RETIRED, 'w').write('{\n' + ',\n'.join(json.dumps(k) + ': ' + json.dumps(v) for k, v in retired.items()) + '\n}\n')
 s = json.dumps(out, separators=(',', ':'), sort_keys=True)
-open(os.path.join(HERE, 'data.json'), 'w').write(s)
-print('bytes', len(s), 'bases', len(base_rows), 'pools', len(pool_tags), 'mods', len(mod_rows), 'fams', len(fam_rows), 'texts', len(texts), 'ess', len(essences))
+open(DATA, 'w').write(s)
+print('bytes', len(s), 'retired', len(retired), 'bases', len(base_rows), 'pools', len(pool_tags), 'mods', len(mod_rows), 'fams', len(fam_rows), 'texts', len(texts), 'ess', len(essences))
 print(collections.Counter(r['c'] for r in base_rows))

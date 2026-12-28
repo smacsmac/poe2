@@ -19,10 +19,10 @@
     ['Off-hand', ['shield', 'buckler', 'focus', 'quiver']],
     ['Jewellery', ['ring', 'amulet', 'belt']],
     ['Caster weapons', ['wand', 'staff', 'sceptre']],
-    ['Martial weapons', ['bow', 'crossbow', 'spear', 'mace1', 'mace2', 'qstaff', 'talisman']]
+    ['Martial weapons', ['bow', 'crossbow', 'spear', 'mace1', 'mace2', 'qstaff', 'talisman', 'sword1', 'sword2', 'dagger', 'trap']]
   ];
   var DEFAULT_BASE = { gloves: 'Blacksteel Gauntlets', helmet: 'Gladiatorial Helm', body: 'Thane Mail', boots: 'Blacksteel Sabatons', shield: 'Golden Targe', amulet: 'Stellar Amulet', ring: 'Prismatic Ring', belt: 'Heavy Belt' };
-  var KIND = { base: 'Base', aug: 'Augment', regal: 'Regal', essence: 'Essence', slam: 'Exalt', sacrifice: 'Exalt', craft: 'Crafted mod', rune: 'Rune', desec: 'Desecration', remove: 'Fix', fixMagic: 'Fix', finish: 'Finish', stop: 'Stuck', done: 'Done' };
+  var KIND = { base: 'Base', aug: 'Augment', regal: 'Regal', essence: 'Essence', slam: 'Exalt', sacrifice: 'Exalt', craft: 'Crafted mod', rune: 'Rune', desec: 'Desecration', blood: 'Bloodmark', remove: 'Fix', fixMagic: 'Fix', lost: 'Stuck', finish: 'Finish', stop: 'Stuck', done: 'Done' };
   var DEV = Math.random().toString(36).slice(2, 9);
   var LS = 'poe2-crafting-playbook-app-v2';
 
@@ -55,9 +55,17 @@
   }
   /* An average: "~" in front of a number. */
   function avgTxt(v) { var t = est(v); return /^\d/.test(t) ? '~' + t : t; }
-  function basesTxt(n) { return !isFinite(n) ? 'more than 200 magic bases' : n < 1.5 ? 'a magic base' : 'about ' + Math.round(n) + ' magic bases'; }
+  /* What a craft starts from: a magic base, or a ring or belt the Genesis Tree grew when the design needs its mods. */
+  function baseWord() {
+    var c = cur();
+    if (!c || !E.limits(designOf(c)).tree.length) return ['magic base', 'magic bases'];
+    var n = 'Genesis Tree ' + CLS[c.cls].n.toLowerCase();
+    return [n, n + 's'];
+  }
+  function basesTxt(n) { var w = baseWord(); return !isFinite(n) ? 'more than 200 ' + w[1] : n < 1.5 ? 'a ' + w[0] : 'about ' + Math.round(n) + ' ' + w[1]; }
   /* "about 12 div" in running text; "nothing", "under 1 ex" and "very high" stand on their own. */
   function aboutTxt(v) { var t = est(v); return /^\d/.test(t) ? 'about ' + t : t; }
+  function cap1(s) { return s.charAt(0).toUpperCase() + s.slice(1); }
   function plural(n, w, ws) { return n + ' ' + (n === 1 ? w : (ws || w + 's')); }
   function ago(t) {
     var s = Math.max(0, (Date.now() - t) / 1000);
@@ -84,7 +92,7 @@
   function famOf(mi) { return MODS[mi].f; }
 
   /* ---------- state ---------- */
-  var app = { view: 'design', league: 'fr', curId: null, crafts: {}, pk: null, ui: { opt: null, optFor: null, doneAll: false, open: {}, confirmDel: null, confirmReset: false, costTok: 0, costTimer: null, shop: false, costMore: false } };
+  var app = { view: 'design', league: 'sc', curId: null, crafts: {}, pk: null, ui: { opt: null, optFor: null, doneAll: false, open: {}, confirmDel: null, confirmReset: false, costTok: 0, costTimer: null, shop: false, costMore: false } };
 
   function defaultBase(cls) {
     var name = DEFAULT_BASE[cls];
@@ -132,6 +140,8 @@
     var n = CLS[cls].n.toLowerCase();
     return 'Your ' + n + (/s$/.test(n) ? ' are' : ' is');
   }
+  /* "a helmet", "gloves" */
+  function slotNoun2(cls) { var n = CLS[cls].n.toLowerCase(); return /s$/.test(n) ? n : (/^[aeiou]/.test(n) ? 'an ' : 'a ') + n; }
   function targetCount(c) { return c.targets[0].filter(Boolean).length + c.targets[1].filter(Boolean).length; }
 
   /* ---------- packing for storage (stable mod ids, not array positions) ---------- */
@@ -146,8 +156,9 @@
     if (m.for !== undefined && m.for !== null) o.fo = FAMS[m.for].s + ':' + FAMS[m.for].g;
     return o;
   }
-  function unpackMod(o) {
+  function unpackMod(o, cat) {
     var mi = o.k !== undefined ? IDX[o.k] : null;
+    if (mi === undefined && cat) { var now = E.successor(cat, o.k); if (now && now.s === o.s) mi = now.mi; }   // renamed or reworked by a patch
     var m = { id: o.id, s: o.s, mi: mi === undefined ? null : mi, mark: o.mk || 'auto' };
     if (o.ps || m.mi === null) { m.pseudo = o.ps === 'junk' ? 'junk' : 'any'; m.mi = null; }
     if (o.c) m.crafted = true;
@@ -161,11 +172,11 @@
     if (!st) return null;
     return { r: st.rarity, m: st.mods.map(packMod), d: st.done || {}, sk: Object.keys(st.skip || {}).filter(function (f) { return st.skip[f]; }).map(function (f) { return FAMS[f].s + ':' + FAMS[f].g; }) };
   }
-  function unpackSt(o) {
+  function unpackSt(o, cat) {
     if (!o) return null;
     var skip = {};
     (o.sk || []).forEach(function (k) { if (FAMKEY[k] !== undefined) skip[FAMKEY[k]] = true; });
-    return { rarity: o.r || 'none', mods: (o.m || []).map(unpackMod), done: o.d || {}, skip: skip };
+    return { rarity: o.r || 'none', mods: (o.m || []).map(function (m) { return unpackMod(m, cat); }), done: o.d || {}, skip: skip };
   }
   function packCraft(c) {
     var meta = { hdrop: c.hdrop || 0, h0: c.h0 || null, hs: c.hs ? clone(c.hs) : null, c: c };
@@ -189,15 +200,50 @@
     return !!hs && typeof hs === 'object' && !!hs.sp && typeof hs.sp === 'object' && okCount(hs.b) && okCount(hs.x) &&
       Object.keys(hs.sp).every(function (k) { return okCount(hs.sp[k]); });
   }
+  /* A saved design's targets on this base now. A mod a patch took out becomes the one that replaced it, one that lost its
+     tier the nearest tier, and one that can't be on the base any more goes; `old` collects the names. */
+  function savedTargets(t, cat, old) {
+    var out = [[], []];
+    [0, 1].forEach(function (s) {
+      (t[s] || []).forEach(function (x) {
+        if (!x || typeof x.k !== 'string') { out[s].push(null); return; }
+        var mi = IDX[x.k], side = s, opts;
+        if (mi === undefined) {
+          var now = E.successor(cat, x.k);
+          if (!now) { out[s].push(null); old.off.push(E.goneName(x.k) || 'a mod the app doesn’t know any more'); return; }
+          mi = now.mi; side = now.s;
+          old.now.push(E.famName(famOf(mi)));
+        } else {
+          opts = E.tierOptions(cat, famOf(mi));
+          if (!opts.length) { out[s].push(null); old.off.push(E.famName(famOf(mi))); return; }
+          if (!opts.some(function (o) { return o.mi === mi; })) {
+            var had = MODS[mi].l;
+            mi = opts.slice().sort(function (a, b) { return Math.abs(a.l - had) - Math.abs(b.l - had); })[0].mi;
+            old.now.push(E.famName(famOf(mi)));
+          }
+        }
+        if (side !== s) out[s].push(null);
+        out[side].push({ mi: mi });
+      });
+    });
+    // no more than the base holds: what doesn't fit is said, not lost in silence
+    return out.map(function (list, s) {
+      var real = list.filter(Boolean), over = real.slice(cat.caps[s]);
+      over.forEach(function (x) { old.off.push(E.famName(famOf(x.mi))); });
+      return over.length ? real.slice(0, cat.caps[s]) : list;
+    });
+  }
   function unpackCraft(o) {
     if (!o || !o.cls || !CLS[o.cls] || !BASES[o.cls]) return null;
-    var base = (BASES[o.cls].some(function (b) { return b.n === o.base; })) ? o.base : defaultBase(o.cls);
+    // a base a patch renamed keeps its craft; one that's gone falls back to the slot's usual base
+    var bn = E.baseName(o.base), base = bn && E.BASE[bn].c === o.cls ? bn : defaultBase(o.cls);
+    var ilvl = Math.max(1, Math.min(100, o.ilvl || 82)), cat = E.catalog(base, ilvl), old = { base: bn ? null : o.base || null, off: [], now: [] };
     var c = {
-      id: o.id, cls: o.cls, base: base, ilvl: Math.max(1, Math.min(100, o.ilvl || 82)), runeforge: !!o.rf, astrid: !!o.as,
-      targets: [0, 1].map(function (s) { return ((o.t || [])[s] || []).map(function (t) { return t && IDX[t.k] !== undefined ? { mi: IDX[t.k] } : null; }); }),
-      st: unpackSt(o.st), planSt: unpackSt(o.ps), stale: !!o.sl,
+      id: o.id, cls: o.cls, base: base, ilvl: ilvl, runeforge: !!o.rf, astrid: !!o.as,
+      targets: savedTargets(o.t || [], cat, old),
+      st: unpackSt(o.st, cat), planSt: unpackSt(o.ps, cat), stale: !!o.sl,
       hist: (o.h || []).map(function (h) {
-        var x = { t: h.t, o: h.o, e: !!h.e, st: unpackSt(h.st), ps: unpackSt(h.ps), sl: false };
+        var x = { t: h.t, o: h.o, e: !!h.e, st: unpackSt(h.st, cat), ps: unpackSt(h.ps, cat), sl: false };
         if (h.a !== undefined) x.as = !!h.a;
         if (h.u !== undefined) x.su = h.u;
         if (h.y) x.bu = true;
@@ -206,10 +252,11 @@
         if (h.b) x.b = 1;
         return x;
       }),
-      hdrop: o.hd || 0, h0: unpackSt(o.h0), hs: foldedOk(o.hs) ? o.hs : null,
+      hdrop: o.hd || 0, h0: unpackSt(o.h0, cat), hs: foldedOk(o.hs) ? o.hs : null,
       at: o.at || 0, dev: o.dev || ''
     };
     fitTargets(c);
+    if (old.base || old.off.length || old.now.length) c.old = old;   // what a patch changed in it, said on the Design (not saved)
     // The plan always follows the item now: an old save made before that may still hold a plan from an older item
     if (c.st) c.planSt = clone(c.st);
     c.stale = false;
@@ -219,6 +266,9 @@
     c.spc = typeof o.sx === 'string' && SPECIAL[o.sx] ? o.sx : null;
     c.name = typeof o.nm === 'string' && o.nm.trim() ? o.nm.trim().slice(0, 60) : null;
     c.nameAuto = !!(c.name && o.na);
+    // a special craft from an earlier season keeps its name, without the notes
+    var gone = typeof o.sx === 'string' && !c.spc && ((window.SPECIALS && window.SPECIALS.retired) || {})[o.sx];
+    if (gone && !c.name) { c.name = gone; c.nameAuto = true; }
     c.got = {};
     (Array.isArray(o.g) ? o.g : []).forEach(function (k) { if (typeof k === 'string') c.got[k] = 1; });
     return c;
@@ -248,7 +298,7 @@
     try {
       var raw = JSON.parse(txt || 'null');
       if (!raw || typeof raw !== 'object') return;
-      if (raw.league === 'fr' || raw.league === 'roa') app.league = raw.league;
+      app.league = raw.league === 'hc' ? 'hc' : 'sc';   // a league of an earlier season is over: the current one
       if (raw.view === 'design' || raw.view === 'plan' || raw.view === 'ref' || raw.view === 'story') app.view = raw.view;
       Object.keys(raw.crafts || {}).forEach(function (id) { var c = unpackCraft(raw.crafts[id]); if (c) app.crafts[id] = c; });
       if (raw.cur && app.crafts[raw.cur]) app.curId = raw.cur;
@@ -455,6 +505,12 @@
     b.setAttribute('aria-expanded', 'false');
     b.focus({ preventScroll: true });
   }
+  /* A weapon's damage, by type. */
+  function dmgParts(w) {
+    return ['Physical', 'Fire', 'Cold', 'Lightning', 'Chaos'].filter(function (k) { return w[k + 'Max']; }).map(function (k) {
+      return (KW[k] ? kwWords(k) : k) + ' <b>' + w[k + 'Min'] + '–' + w[k + 'Max'] + '</b>';
+    });
+  }
   function baseProps(b) {
     var parts = [];
     var a = b.ar || {};
@@ -464,7 +520,7 @@
     if (b.ar && b.ar.BlockChance) parts.push('Block <b>' + b.ar.BlockChance + '%</b>');
     var w = b.wp;
     if (w) {
-      if (w.PhysicalMin) parts.push('Physical <b>' + w.PhysicalMin + '–' + w.PhysicalMax + '</b>');
+      parts = parts.concat(dmgParts(w));
       if (w.AttackRateBase) parts.push('Attacks/s <b>' + w.AttackRateBase + '</b>');
       if (w.CritChanceBase) parts.push('Crit <b>' + w.CritChanceBase + '%</b>');
     }
@@ -478,7 +534,14 @@
       if (b.rf.EnergyShield) rf.push('Energy Shield <b>' + b.rf.EnergyShield + '</b>');
       lines.push('<p class="props"><span class="rf">Runeforged:</span> ' + rf.join(' · ') + '</p>');
     }
-    if (b.rfw && b.rfw.ChaosMin) lines.push('<p class="props"><span class="rf">Runeforged:</span> Chaos <b>' + b.rfw.ChaosMin + '–' + b.rfw.ChaosMax + '</b></p>');
+    if (b.rfw) {
+      var rw = dmgParts(b.rfw);
+      if (w && b.rfw.AttackRateBase !== w.AttackRateBase) rw.push('Attacks/s <b>' + b.rfw.AttackRateBase + '</b>');
+      if (w && b.rfw.CritChanceBase !== w.CritChanceBase) rw.push('Crit <b>' + b.rfw.CritChanceBase + '%</b>');
+      if (rw.length) lines.push('<p class="props"><span class="rf">Runeforged:</span> ' + rw.join(' · ') + '</p>');
+    }
+    var vers = E.anvilVersions(b);
+    if (vers.length > 1) lines.push('<p class="props" title="' + esc(vers.join(' / ')) + '">The Anvil offers ' + vers.length + ' Runeforged versions of it to choose from</p>');
     var rq = [];
     if (b.lv) rq.push('Level <b>' + b.lv + '</b>');
     if (b.rq[0]) rq.push('<b>' + b.rq[0] + '</b> ' + kwAttr('Str'));
@@ -503,6 +566,7 @@
     if (keys.length === 1) return opts(subs[keys[0]]);
     return keys.map(function (k) { return '<optgroup label="' + esc(k || 'Other') + '">' + opts(subs[k]) + '</optgroup>'; }).join('');
   }
+  function quote(n) { return String(n).replace(/'/g, '’'); }
   /* Which planned step puts each target on the item, from a fresh base. Keeps Design and Plan in agreement. */
   function routeMap(c) {
     var map = {};
@@ -525,16 +589,17 @@
     var m = E.methods(cat, tt);
     var st = rmap[tt.f];
     var r = { line: '', odds: '', warn: false, kind: st ? st.kind : 'none' };
-    var slamOdds = m.slam ? E.oddsLabel(E.slamOddsFor(design, tt).greater) : '';
+    var slamOdds = m.slam || m.rune ? E.oddsLabel(E.slamOddsFor(design, tt).greater) : '';
     if (st) {
       switch (st.kind) {
-        case 'base': r.line = 'On the magic base you buy or roll'; r.odds = 'base'; return r;
+        case 'base': r.line = st.key === 'tree' ? '<b>Genesis Tree</b> · on the ' + esc(CLS[cat.cls].n.toLowerCase()) + ' you start from' : 'On the magic base you buy or roll'; r.odds = 'base'; return r;
         case 'aug': r.line = 'Augment it onto the magic base'; r.odds = slamOdds; return r;
         case 'essence': r.line = 'Crafted slot · <b>' + esc(st.mats[0].n) + '</b> when the item goes rare'; r.odds = 'certain'; return r;
         case 'craft': r.line = 'Crafted slot · <b>' + esc(st.mats[st.mats.length - 1].n) + '</b>'; r.odds = 'certain'; return r;
-        case 'desec': r.line = 'Desecration · pick it from 3 at the Well of Souls (' + esc(E.oddsLabel(st.odds.p)) + ' it’s offered)'; r.odds = 'pick'; return r;
+        case 'desec': r.line = (m.desecOnly && m.other.length ? '<b>Altered Collarbone</b>' : 'Desecration') + ' · pick it from 3 at the Well of Souls (' + esc(E.oddsLabel(st.odds.p)) + ' it’s offered)'; r.odds = 'pick'; return r;
+        case 'blood': r.line = 'Bloodmark · <b>' + esc(st.mats[0].n) + '</b>, then Varric’s Reforging Bench'; r.odds = E.oddsLabel(st.odds.p); return r;
         case 'regal': r.line = 'Perfect Regal might land it; otherwise an Exalt slam, ' + esc(slamOdds) + ' per Greater Exalt'; r.odds = slamOdds; return r;
-        default: r.line = 'Exalt slam · ' + esc(slamOdds) + ' per Greater Exalt' + (m.essEarly.length ? ' · or <b>' + esc(m.essEarly[0].name) + '</b>' : ''); r.odds = slamOdds; return r;
+        default: r.line = (m.rune ? 'Socket <b>' + esc(quote(m.rune)) + '</b> first, then an Exalt slam · ' : 'Exalt slam · ') + esc(slamOdds) + ' per Greater Exalt' + (m.essEarly.length ? ' · or <b>' + esc(m.essEarly[0].name) + '</b>' : ''); r.odds = slamOdds; return r;
       }
     }
     r.warn = true;
@@ -545,10 +610,23 @@
     if (m.craftOnly && craftOnly > cap) {
       r.line = 'Only from ' + esc((m.alloy[0] || m.essLate[0] || m.essEarly[0]).name) +
         (cap > 1 ? ', and both crafted slots are already taken' : ', and the one crafted slot is already taken' + (sock ? '. Astrid’s Creativity below allows a second' : ''));
-    } else if (m.desecOnly) r.line = 'Only from desecration, and the one desecrated slot is already taken';
+    } else if (m.desecOnly) r.line = 'Only from desecration' + (m.lich.length ? '' : ' (an Altered Collarbone)') + ', and the one desecrated slot is already taken';
+    else if (m.bloodOnly) r.line = 'Only from a Bloodmark, and an item takes one';
+    else if (m.treeOnly) r.line = 'Only on ' + esc(slotNoun2(cat.cls)) + ' the Genesis Tree grew';
     else if (m.impossible) r.line = 'Not available at item level ' + c.ilvl;
     else r.line = 'No room left for it with the other targets';
     return r;
+  }
+  /* Kinds of mod with numbered tiers; the others have one version. */
+  var TIERED = { roll: 1, tree: 1, rune: 1 };
+  /* What a patch changed in a craft saved before it (c.old, for this visit). */
+  function oldHTML(c) {
+    var o = c.old, li = [];
+    if (!o) return '';
+    if (o.base) li.push('The base ' + o.base + ' no longer exists, so this is the slot’s usual one.');
+    if (o.off.length) li.push('Taken off, since ' + (o.off.length > 1 ? 'they don’t' : 'it doesn’t') + ' roll here any more: ' + listAnd(o.off) + '.');
+    if (o.now.length) li.push('Now at the nearest tier: ' + listAnd(o.now) + '.');
+    return '<div class="rf-toggle rf-info old-info" role="note">' + ico('u-list') + '<span>Updated for patch 1.0<small>' + esc(li.join(' ')) + '</small></span></div>';
   }
   function renderDesign() {
     var c = cur();
@@ -582,7 +660,7 @@
         var opts = E.tierOptions(cat, famOf(t.mi));
         var sel = '<label class="box-tier"><span class="vh">Lowest tier you’ll accept</span><select data-act="d-tier" data-s="' + s + '" data-i="' + i + '">' +
           opts.map(function (o) {
-            var lab = o.kind === 'roll' ? o.label + '+ · lvl ' + o.l : o.kind === 'essence' ? 'Essence' : o.kind === 'alloy' ? 'Alloy' : 'Desecrated';
+            var lab = TIERED[o.kind] ? o.label + '+ · lvl ' + o.l : o.label;
             return '<option value="' + o.mi + '"' + (o.mi === t.mi ? ' selected' : '') + '>' + esc(lab) + '</option>';
           }).join('') + '</select></label>';
         h += '<li class="box' + (r.warn ? ' warn' : '') + '"><button type="button" class="box-main" data-act="d-pick" data-s="' + s + '" data-i="' + i + '" aria-label="Change ' + esc(E.famName(famOf(t.mi))) + '">' +
@@ -592,6 +670,7 @@
       h += '</ol>';
     });
     h += '<p class="tier-hint">T1 is the top tier, numbered as in game. A box set to <b>T2+</b> takes T2 or T1, and lower tiers are cheaper to hit.</p>';
+    h += oldHTML(c);
     var spx = c.spc && SPECIAL[c.spc];
     if (spx) {
       h += '<div class="rf-toggle rf-info sp-info">' + ico('u-spark') + '<span>Special craft: ' + esc(spx.name) +
@@ -600,7 +679,7 @@
     var sp = E.special(c.base);
     if (sp.ring) {
       h += '<div class="rf-toggle rf-info">' + ico('u-list') + '<span>Rolls ring mods too' +
-        '<small>Cast speed, attack damage, mana, elemental damage and more, marked “Ring mod” in the picker. It takes catalysts like a ring as well (the plan doesn’t use them yet). Grasping Mails come from the Grasping Orchid on the Genesis Tree: 60 Breach Rings make one.</small></span></div>';
+        '<small>Cast speed, attack damage, elemental damage, and the Genesis Tree’s caster and minion mods too (Spell Damage, +Level of all Spell Skills, Minion Damage…), all with ordinary currency and marked “Ring mod” in the picker. It takes catalysts like a ring as well (the plan doesn’t use them yet). Grasping Mails come from the Grasping Orchid on the Genesis Tree: 60 Breach Rings make one.</small></span></div>';
     }
     if (sp.father) {
       h += '<div class="rf-toggle rf-info">' + ico('u-list') + '<span>Made at the Verisium Anvil' +
@@ -626,13 +705,14 @@
     if (!all.length) h += '<ul class="rlist"><li><span class="empty">Add mods to the boxes and their routes show up here.</span></li></ul>';
     else {
       h += '<ul class="rlist">';
-      var warns = [], crafted = [], desec = null;
+      var warns = [], crafted = [], desec = null, blood = null;
       all.forEach(function (t) {
         var r = routeFor(c, cat, rmap, t);
         var name = E.famName(famOf(t.mi));
         var odds = r.odds === 'certain' ? 'certain' : r.odds === 'pick' ? 'your pick' : r.odds === 'base' ? 'on base' : r.odds;
         if (r.kind === 'craft' || r.kind === 'essence') crafted.push(name);
         if (r.kind === 'desec') desec = name;
+        if (r.kind === 'blood') blood = name;
         h += '<li><span class="r-n">' + modHTML(name) + '</span><span class="r-o">' + esc(odds || '—') + '</span><span class="r-h">' + r.line + '</span></li>';
         if (r.warn) warns.push(esc(name) + ': ' + r.line.replace(/<[^>]+>/g, ''));
       });
@@ -640,7 +720,15 @@
       var cap = c.astrid && E.socketable(cat.base) ? 2 : 1;
       var craftTxt = crafted.length ? crafted.map(modHTML).join('<br>') + (cap > crafted.length ? '<small>1 free</small>' : '') : (cap > 1 ? 'Both free' : 'Free');
       h += '<div class="slots2"><div class="slot2' + (crafted.length ? '' : ' free') + '"><span>Crafted slot' + (cap > 1 ? 's' : '') + '</span><b>' + craftTxt + '</b></div>' +
-        '<div class="slot2' + (desec ? '' : ' free') + '"><span>Desecration</span><b>' + (desec ? modHTML(desec) : 'Free') + '</b></div></div>';
+        '<div class="slot2' + (desec ? '' : ' free') + '"><span>Desecration</span><b>' + (desec ? modHTML(desec) : 'Free') + '</b></div>' +
+        (blood ? '<div class="slot2 wide"><span>Bloodmark</span><b>' + modHTML(blood) + '<small>comes out Fractured, so the item can’t be marked again</small></b></div>' : '') + '</div>';
+      var lim = E.limits(designOf(c));
+      if (lim.sockets) warns.push('These targets need ' + plural(lim.sockets.need, 'rune') + ' in the item (' + esc(listAnd(lim.runes.concat(lim.sockets.need > lim.runes.length ? ['Astrid’s Creativity'] : []).map(quote))) + '), and ' + esc(slotNoun2(c.cls)) + ' normally ' + (/s$/.test(CLS[c.cls].n) ? 'have' : 'has') + ' ' + plural(lim.sockets.have, 'augment socket') + '. An item with an extra socket can take them.');
+      var grown = {};
+      lim.tree.forEach(function (x) { var o = E.tierOptions(cat, x.f).find(function (y) { return y.mi === x.mi; }); if (o) grown[o.src] = (grown[o.src] || 0) + 1; });
+      Object.keys(grown).forEach(function (k) {
+        if (grown[k] > 2) warns.push('The Genesis Tree guarantees two ' + k.toLowerCase() + ' mods at most, so ' + esc(slotNoun2(c.cls)) + ' with ' + grown[k] + ' takes luck. Expect to look for a while.');
+      });
       if (warns.length) h += '<div class="warns">' + warns.map(function (w) { return '<p class="warnline">' + w + '</p>'; }).join('') + '</div>';
     }
     var started = c.hist.length > 0 || !!(c.st && c.st.mods.length);
@@ -1153,7 +1241,7 @@
       h += '<li class="st done setup-done"><div class="st-n" aria-hidden="true"><span>2</span></div><div class="st-b"><b><span class="vh">Step 2: </span>What was on it</b><span>' + esc(s0.rarity === 'none' ? 'Nothing yet: step 3 got the base' : modsLine(s0)) + '</span></div></li>';
       return h;
     }
-    var rar = c.st.rarity;
+    var rar = c.st.rarity, tree = E.limits(designOf(c)).tree.length > 0;
     var b1 = '<p class="sm">Pick the item you have, or the one you’ll buy (step 2 can suggest it). The steps below follow your choice.</p>' +
       '<div class="pick3" role="group" aria-label="Item to start with">' + ['none', 'magic', 'rare'].map(function (v) {
         return '<button type="button" data-act="rarity" data-v="' + v + '" aria-pressed="' + (!!(c.su & 1) && rar === v) + '"><b>' + rarHTML(v) + '</b><small>' + RAR_SUB[v] + '</small></button>';
@@ -1164,10 +1252,10 @@
       b2 = '<p class="sm">Once you’ve answered step 1: fill in what’s on your item, or let Suggest do it.</p>';
       s2 = 'todo';
     } else if (rar === 'none') {
-      b2 = '<p class="sm">Nothing to fill in. Step 3 starts by getting a magic base. Already have one? Choose Magic or Rare above.</p>';
+      b2 = '<p class="sm">Nothing to fill in. Step 3 starts by getting ' + (tree ? slotNoun2(c.cls) + ' from the Genesis Tree. Already have one? Choose Rare above.' : 'a magic base. Already have one? Choose Magic or Rare above.') + '</p>';
       s2 = 'ok';
     } else {
-      b2 = '<p class="sm">' + (rar === 'magic' ? '<b>Suggest</b> fills in the magic base worth buying: your hardest targets.' : '<b>Suggest</b> fills in the item as the plan has it right after it turns rare.') +
+      b2 = '<p class="sm">' + (tree ? '<b>Suggest</b> fills in the ' + esc(CLS[c.cls].n.toLowerCase()) + ' to look for: the mods only the Genesis Tree gives.' : rar === 'magic' ? '<b>Suggest</b> fills in the magic base worth buying: your hardest targets.' : '<b>Suggest</b> fills in the item as the plan has it right after it turns rare.') +
         ' Or <b>Copy targets in</b>, then press ✕ on your item for any it doesn’t have. Already have the item? <b>Import from game</b> reads it from what the game copies. You can also add mods one at a time on your item.' +
         (stage === 2 ? ' Press <b>Done</b> when it matches your item.' : '') + '</p>' +
         '<div class="setup-row"><button type="button" class="btn small" data-act="suggest">Suggest</button><button type="button" class="btn small" data-act="start-copy">Copy targets in</button>' +
@@ -1184,7 +1272,7 @@
      "If every roll lands" prices the steps once; "on average" follows the steps after every miss (E.costPlan). Both
      are rough: every tier counts as equally likely, and magic bases are counted, never priced. The average can take a
      few frames on a new design, so the page renders at once and the figures are patched in when ready. */
-  var LG_NAME = { fr: 'Forbidden Rites', roa: 'Runes of Aldur' };
+  var LG_NAME = { sc: 'Conquerors of Wraeclast', hc: 'HC Conquerors of Wraeclast' };
   var deriveCache = new WeakMap();
   /* An entry saved before spend was recorded: priced from its step's title, cached per entry and design. */
   function derivedSpend(c, h) {
@@ -1212,7 +1300,7 @@
     return { div: r.div, bases: r.bases, known: r.known, unpriced: unpriced, started: startState(c).rarity !== 'none' && !boughtIt, steps: doneCount(c) };
   }
   function spentCore(sp) {
-    var b = sp.bases ? (sp.bases === 1 ? '1 magic base' : sp.bases + ' magic bases') : '';
+    var b = sp.bases ? sp.bases + ' ' + baseWord()[sp.bases === 1 ? 0 : 1] : '';
     var d = sp.div > 1e-9 ? aboutTxt(sp.div) : '';
     return d && b ? d + ' and ' + b : d || b || (sp.known ? 'nothing yet' : 'nothing we could price');
   }
@@ -1228,7 +1316,7 @@
   function missText(m) {
     if (!m) return '';
     if (m.type === 'fix') return 'each one is fixed with ' + m.label + ' (' + fmt(m.each) + ' a try).';
-    if (m.type === 'restart') return 'each one means a new magic base.';
+    if (m.type === 'restart') return 'each one means a new ' + baseWord()[0] + '.';
     if (m.type === 'skip') return 'a miss there means skipping ' + m.what + '.';
     return 'they make later steps dearer.';
   }
@@ -1241,7 +1329,7 @@
     return !!cp && !cp.capped && !!cp.avg && happy.stopsAt !== 0 && (happy.restart || cp.avg.div > Math.max(1.1 * happy.div, happy.div + 0.5));
   }
   function cappedText(cp) {
-    return cp.loop ? 'after some misses the steps can’t finish this item' : 'it would take more than 200 magic bases';
+    return cp.loop ? 'after some misses the steps can’t finish this item' : 'it would take more than 200 ' + baseWord()[1];
   }
   function spentTail(sp, me) {
     return (sp.started ? ', plus the item ' + (me ? 'I' : 'you') + ' started with' : '') + (sp.unpriced ? ', not counting ' + plural(sp.unpriced, 'earlier step') : '') + (sp.known ? '' : ' (some prices unknown)');
@@ -1261,7 +1349,7 @@
       return h;
     }
     if (!happy.restart) {
-      h += '<p class="cost-line"><b>' + esc(happy.div > 1e-9 ? est(happy.div) : happy.known ? 'Nothing to buy' : 'Not priced') + '</b> if every roll lands' + (happy.base ? ', plus the magic base' : '') +
+      h += '<p class="cost-line"><b>' + esc(happy.div > 1e-9 ? est(happy.div) : happy.known ? 'Nothing to buy' : 'Not priced') + '</b> if every roll lands' + (happy.base ? ', plus the ' + baseWord()[0] : '') +
         (happy.stopsAt !== null ? ', up to step ' + (K.n0 + happy.stopsAt) + ', where the plan needs your call' : '') + (happy.known ? '' : ' (some prices unknown)') + '</p>';
     }
     var more = false;
@@ -1272,7 +1360,7 @@
       more = true;
     } else if (avgShown(happy, cp)) {
       var stop = Math.round(cp.avg.stop * 10);
-      h += '<p class="cost-line cost-avg"><b>' + esc(avgTxt(cp.avg.div)) + '</b> on average, following the steps' + (cp.avg.bases >= 1.5 ? ', and about ' + Math.round(cp.avg.bases) + ' magic bases' : '') +
+      h += '<p class="cost-line cost-avg"><b>' + esc(avgTxt(cp.avg.div)) + '</b> on average, following the steps' + (cp.avg.bases >= 1.5 ? ', and ' + basesTxt(cp.avg.bases) : '') +
         (happy.stopsAt !== null ? ', up to there' : cp.avg.stop >= 0.05 ? '; ' + (stop >= 10 ? 'nearly every craft stops early and needs your call' : 'about ' + Math.max(1, stop) + ' in 10 crafts stop early and need your call') : '') +
         (cp.avg.unknown ? ' (some prices unknown)' : '') + '</p>';
       more = true;
@@ -1288,7 +1376,7 @@
     if (more) {
       h += '<details class="cost-more"' + (app.ui.costMore ? ' open' : '') + '><summary>What drives the average</summary>' +
         (cp.risk ? '<p>' + esc(riskText(cp.risk, K.n0)) + '</p>' : '') +
-        '<p>Every tier counts as equally likely, and the average assumes you follow the steps after a miss. Magic bases are bought on trade and aren’t priced.' +
+        '<p>Every tier counts as equally likely, and the average assumes you follow the steps after a miss. ' + cap1(baseWord()[1]) + ' are bought on trade and aren’t priced.' +
         (cp.cut ? ' This item has so many possible outcomes that the average is rougher than usual.' : '') + '</p></details>';
     }
     return h;
@@ -1299,9 +1387,9 @@
     var fin, sub;
     if (!x) {
       fin = '… to finish';
-      sub = ch.kind === 'restart' ? '+ a magic base' : ch.kind === 'skip' ? 'free' : ch.kind === 'astrid' ? 'the rune: ' + fmt(E.price('Astrid\'s Creativity', app.league))
+      sub = ch.kind === 'restart' ? '+ a ' + baseWord()[0] : ch.kind === 'skip' ? 'free' : ch.kind === 'astrid' ? 'the rune: ' + fmt(E.price('Astrid\'s Creativity', app.league))
         : fmt(E.matsCost(ch.op.mats.filter(function (m) { return !m.opt; }), app.league).sum) + ' a try';
-    } else if (!isFinite(x.finish)) { fin = x.loop ? '<b>Can’t finish</b>' : '<b>Very high</b>'; sub = x.loop ? 'the steps loop from there' : '200+ magic bases'; }
+    } else if (!isFinite(x.finish)) { fin = x.loop ? '<b>Can’t finish</b>' : '<b>Very high</b>'; sub = x.loop ? 'the steps loop from there' : '200+ ' + baseWord()[1]; }
     else {
       fin = '<b>' + esc(avgTxt(x.finish)) + '</b> ' + (x.stop >= 0.5 ? 'until it stops again' : 'to finish');
       sub = x.kind === 'restart' ? '+ ' + basesTxt(x.bases) : x.kind === 'astrid' ? 'the rune: ' + fmt(x.now)
@@ -1403,10 +1491,10 @@
     var cat = catOf(c), rar = c.st.rarity;
     var h = '<div class="card buy-card"><div class="card-k"><span class="eyebrow">Now · step ' + n + ' · Base</span></div>';
     h += '<h3 tabindex="-1">Buy a <span class="rar-' + rar + '">' + rar + '</span> ' + esc(E.buyName(c.base)) + '</h3>';
-    h += '<p class="how">Look for one on trade at item level ' + esc(buyIlvl(c)) + ' with these mods. They’re what Suggest put on your item, and a higher tier is just as good.</p>';
+    h += '<p class="how">Look for one on trade at item level ' + esc(buyIlvl(c)) + ' with these mods. They’re what Suggest put on your item, and a higher tier is just as good.' + (E.limits(designOf(c)).tree.length ? ' Only the Genesis Tree puts them on ' + esc(slotNoun2(c.cls)) + ', so it can also be one you grew.' : '') + '</p>';
     h += '<ul class="buy-mods">' + c.st.mods.map(function (m) {
       if (m.pseudo || m.mi === null || m.mi === undefined) return '<li><span>' + esc(buyModName(m, cat)) + '</span></li>';
-      var opts = E.tierOptions(cat, famOf(m.mi)).filter(function (o) { return o.kind === 'roll'; });
+      var opts = E.tierOptions(cat, famOf(m.mi)).filter(function (o) { return o.kind === 'roll' || o.kind === 'tree'; });
       var name = modHTML(E.famName(famOf(m.mi)));
       if (!opts.length || !opts.some(function (o) { return o.mi === m.mi; })) return '<li><span>' + name + (m.crafted ? ' <span class="muted">(from an essence)</span>' : '') + '</span></li>';
       return '<li><span>' + name + '</span><label class="buy-tier"><span class="vh">Tier of ' + esc(E.famName(famOf(m.mi))) + ' you bought</span><select data-act="buy-tier" data-id="' + esc(m.id) + '">' +
@@ -1498,7 +1586,7 @@
     });
     sl.misses.forEach(function (m) {
       var step = D.n0 + m.i;
-      if (m.type !== 'fix') { notes.push('If step ' + step + ' misses, ' + (m.type === 'restart' ? 'the steps start again from a new magic base.' : 'the steps skip ' + m.what + '.')); return; }
+      if (m.type !== 'fix') { notes.push('If step ' + step + ' misses, ' + (m.type === 'restart' ? 'the steps start again from a new ' + baseWord()[0] + '.' : 'the steps skip ' + m.what + '.')); return; }
       (m.mats || []).forEach(function (x) {
         if (seen[x.k]) return;
         var it = byK[x.k];
@@ -1513,7 +1601,8 @@
       repair.push({ key: 'r:' + o.k, n: o.n, q: 1, total: o.each, note: 'Optional' + (OPT_NOTE[o.k] ? ': ' + OPT_NOTE[o.k] : '') });
     });
     var base = null;
-    if (sl.base) base = { key: 'base', n: 'Magic ' + specOf(sl.base, 'Base') + ', item level ' + specOf(sl.base, 'Item level'), note: 'Prefix: ' + specOf(sl.base, 'Prefix') + ' · Suffix: ' + specOf(sl.base, 'Suffix') };
+    if (sl.base && specOf(sl.base, 'From the tree')) base = { key: 'base', n: specOf(sl.base, 'Base') + ' from the Genesis Tree, item level ' + specOf(sl.base, 'Item level'), note: 'With ' + specOf(sl.base, 'From the tree') };
+    else if (sl.base) base = { key: 'base', n: 'Magic ' + specOf(sl.base, 'Base') + ', item level ' + specOf(sl.base, 'Item level'), note: 'Prefix: ' + specOf(sl.base, 'Prefix') + ' · Suffix: ' + specOf(sl.base, 'Suffix') };
     else if (D.buy) base = { key: 'base', n: RAR[D.buy.rar] + ' ' + E.buyName(D.K.design.base) + ', item level ' + D.buy.ilvl, note: 'Prefix: ' + D.buy.pre + ' · Suffix: ' + D.buy.suf };
     return { base: base, ess: ess, repair: repair, notes: notes };
   }
@@ -1800,16 +1889,17 @@
     }
     if (o.edit) {
       pushHist(c, withSpend({ t: step.title, o: o.label }, sp));
-      if (step.kind === 'base') c.st = { rarity: 'magic', mods: [], done: {}, skip: (c.st && c.st.skip) || {} };
+      // "My base has other mods": a magic base starts blank, a ring or belt from the Genesis Tree has its tree mods already
+      if (step.kind === 'base') c.st = { rarity: step.project.rarity || 'magic', mods: step.key === 'tree' ? clone(step.project.mods) : [], done: {}, skip: (c.st && c.st.skip) || {} };
       c.su = 3;
       replan(c);
       touch(c); renderPlan();
-      flashItem(step.kind === 'base' ? 'Add the mods your base has. The steps update as you go.' : 'Fix your item to match. The steps update as you go.');
+      flashItem(step.key === 'tree' ? 'Add the other mods it has. The steps update as you go.' : step.kind === 'base' ? 'Add the mods your base has. The steps update as you go.' : 'Fix your item to match. The steps update as you go.');
       return;
     }
     if (o.pick) {
       openPicker({
-        mode: 'have', side: o.pick.s, flags: { desec: !!o.pick.desec },
+        mode: 'have', side: o.pick.s, flags: { desec: !!o.pick.desec, fract: !!o.pick.fract }, only: o.pick.only || null,
         title: 'What landed?', sub: 'Pick the ' + SIDE[o.pick.s] + ' that’s on the item now.',
         onPick: function (mod) {
           var st = c.planSt;
@@ -1835,6 +1925,14 @@
     touch(c); renderPlan();
     toast('Undid “' + entryLabel(x) + '”.');
   }
+  /* What a mod is because of how it got there: from an alloy or essence it's crafted, from a desecration (an Altered
+     Collarbone too) desecrated, from a Bloodmark Fractured. */
+  function flagKind(m, kind) {
+    if (kind === 'alloy' || kind === 'essence') m.crafted = true;
+    if ((kind === 'lich' || kind === 'other') && !m.crafted) m.desec = true;
+    if (kind === 'blood') m.fract = true;
+    return m;
+  }
   function startCopy() {
     var c = cur(), cat = catOf(c);
     var mods = [];
@@ -1842,10 +1940,7 @@
       c.targets[s].forEach(function (t) {
         if (!t) return;
         var m = { id: E.newId(), s: s, mi: t.mi, mark: 'auto' };
-        // An alloy or essence-only target is a crafted mod, a desecration-only one is desecrated, as when picked by hand
-        var o = E.tierOptions(cat, famOf(t.mi)).filter(function (x) { return x.mi === t.mi; })[0];
-        if (o && (o.kind === 'alloy' || o.kind === 'essence')) m.crafted = true;
-        if (o && o.kind === 'lich') m.desec = true;
+        flagKind(m, (E.tierOptions(cat, famOf(t.mi)).filter(function (x) { return x.mi === t.mi; })[0] || {}).kind);
         mods.push(m);
       });
     });
@@ -1869,12 +1964,14 @@
     if (rar !== 'magic' && rar !== 'rare') { toast('Choose Magic or Rare first, then Suggest fills in what to look for.'); return; }
     var design = designOf(c);
     var mods = E.suggest(design, rar, c.st.skip);
+    if (!mods && rar === 'magic' && E.limits(design).tree.length) { toast('The Genesis Tree’s mods come on a finished ' + CLS[c.cls].n.toLowerCase() + ', not a magic one. Choose Rare, then Suggest.', 6000); return; }
     if (!mods) { toast('Nothing to suggest yet. Add your targets on the Design screen first.'); return; }
     manualEdit(c, function () { c.st.mods = mods; c.su = (c.su | 0) | 3; c.bu = true; }, 'Suggest');
     var parts = mods.map(function (m) {
       return m.pseudo ? 'any ' + SIDE[m.s] + ' (junk for the crafted mod to delete)' : E.famName(famOf(m.mi)) + (m.crafted ? ' (from an essence)' : '');
     });
-    var msg = rar === 'magic' ? 'Suggested a magic base with ' + (parts.length ? listAnd(parts) : 'no mods') + '.'
+    var msg = E.limits(design).tree.length ? 'Suggested ' + slotNoun2(c.cls) + ' from the Genesis Tree with ' + listAnd(parts) + '.'
+      : rar === 'magic' ? 'Suggested a magic base with ' + (parts.length ? listAnd(parts) : 'no mods') + '.'
       : 'Suggested the item as the plan has it right after it turns rare: ' + listAnd(parts) + '.';
     if (rar === 'magic') {
       var next = E.nextStep(design, { rarity: 'magic', mods: clone(mods), done: {}, skip: c.st.skip || {} });
@@ -1986,11 +2083,15 @@
     }
     return !!(c.st && c.st.mods.some(function (m) { return m.id !== p.editing && m.mi !== null && m.mi !== undefined && famOf(m.mi) === F.f; }));
   }
+  var TIER_LAB = { essence: 'Essence', alloy: 'Alloy', lich: 'Desecr.', other: 'Otherw.', blood: 'Bloodf.' };
   function tiersHTML(cat, f, current) {
-    return '<div class="tiers">' + E.tierOptions(cat, f).map(function (o) {
-      var lab = o.kind === 'roll' ? o.label : o.kind === 'essence' ? 'Essence' : o.kind === 'alloy' ? 'Alloy' : 'Desecr.';
-      var subl = o.kind === 'roll' ? 'lvl ' + o.l : '';
-      var src = o.kind === 'roll' ? (o.ess && o.ess.length ? 'Also from ' + o.ess.join(', ') : '') : o.kind === 'essence' ? o.ess.join(', ') : o.kind === 'alloy' ? o.src : 'From ' + o.src + ' (desecration)';
+    var only = app.pk && app.pk.only;
+    return '<div class="tiers">' + E.tierOptions(cat, f).filter(function (o) { return !only || o.kind === only; }).map(function (o) {
+      var lab = TIERED[o.kind] ? o.label : TIER_LAB[o.kind];
+      var subl = TIERED[o.kind] ? 'lvl ' + o.l : '';
+      var src = o.kind === 'roll' ? (o.ess && o.ess.length ? 'Also from ' + o.ess.join(', ') : '') : o.kind === 'essence' ? o.ess.join(', ') : o.kind === 'alloy' ? o.src
+        : o.kind === 'tree' ? 'Genesis Tree · ' + o.src.toLowerCase() + ' mod' : o.kind === 'other' ? 'From an Altered Collarbone (desecration), or grown on the Genesis Tree' : o.kind === 'rune' ? 'With ' + o.src + ' socketed'
+          : o.kind === 'blood' ? 'From a ' + o.src + ', at the Reforging Bench' : 'From ' + o.src + ' (desecration)';
       return '<button type="button" class="tier" data-act="pk-tier" data-mi="' + o.mi + '" data-kind="' + o.kind + '" aria-pressed="' + (current === o.mi) + '"><span class="tl">' + esc(lab) + (subl ? '<small>' + subl + '</small>' : '') + '</span>' +
         '<span class="tt">' + modHTML(modText(o.mi)) + (src ? '<small>' + esc(src) + '</small>' : '') + '</span></button>';
     }).join('') + '</div>';
@@ -2005,13 +2106,16 @@
     if (p.prefer !== null && p.prefer !== undefined) pins.sort(function (a, b) { return (famOf(b.mi) === p.prefer) - (famOf(a.mi) === p.prefer); });
     return pins;
   }
+  /* What the picker's search finds a way of getting a mod by, besides its text. */
+  var KIND_WORDS = { tree: 'genesis tree breach', other: 'otherworldly altered collarbone', blood: 'bloodforged bloodmark', rune: 'rune', lich: 'desecrated', alloy: 'alloy', essence: 'essence' };
   function renderPickList() {
     var c = cur(), p = app.pk, cat = catOf(c);
     var q = p.q.trim().toLowerCase();
     function shown(F) {
+      if (p.only && !F[p.only].length) return false;   // a Bloodmark only becomes a Bloodforged mod
       if (p.cat !== 'All' && F.c !== p.cat) return false;
       if (!q) return true;
-      var hay = (F.name + ' ' + F.t + (F.ring ? ' ring mod' : '') + ' ' + E.tierOptions(cat, F.f).map(function (o) { return MODS[o.mi].x + ' ' + (o.ess || []).join(' ') + ' ' + (o.src || ''); }).join(' ')).toLowerCase();
+      var hay = (F.name + ' ' + F.t + (F.ring ? ' ring mod' : '') + ' ' + E.tierOptions(cat, F.f).map(function (o) { return MODS[o.mi].x + ' ' + (o.ess || []).join(' ') + ' ' + (o.src || '') + ' ' + (KIND_WORDS[o.kind] || ''); }).join(' ')).toLowerCase();
       return q.split(/\s+/).every(function (w) { return hay.indexOf(w) > -1; });
     }
     var pins = pickPins(c, p).filter(function (t) { var F = cat.byFam.get(famOf(t.mi)); return F && shown(F); });
@@ -2044,11 +2148,15 @@
         if (F.essence.length) tags.push('<span class="tag ess">Essence</span>');
         if (F.alloy.length) tags.push('<span class="tag alloy">' + esc(F.alloy[0].name.replace(/^The /, '')) + '</span>');
         if (F.lich.length) tags.push('<span class="tag lich">Desecrated</span>');
+        if (F.gen.length) tags.push('<span class="tag tree">Genesis Tree</span>');
+        if (F.other.length) tags.push('<span class="tag other">Otherworldly</span>');
+        if (F.rune.length) runesFor(F).forEach(function (r) { tags.push('<span class="tag rune">' + esc(quote(r)) + '</span>'); });
+        if (F.blood.length) tags.push('<span class="tag blood">Bloodforged</span>');
       }
       // Grasping Mail: the mods it only gets from the ring pool, and (Runefather's) the ones with nothing to increase
       if (F.ring) tags.push('<span class="tag ring">Ring mod</span>');
       if (F.dead) tags.push('<span class="tag dead">' + (F.dead === 'part' ? 'Half works here' : 'No effect here') + '</span>');
-      var meta = F.dead ? deadText(F) : F.rollable ? plural(F.tiers.length, 'tier') + ' · top needs item level ' + F.tiers[0].l : (F.alloy.length ? 'Alloy only' : F.lich.length ? 'Desecration only (' + esc(F.lich[0].lich) + ')' : 'Essence only');
+      var meta = F.dead ? deadText(F) : F.rollable ? plural(F.tiers.length, 'tier') + ' · top needs item level ' + F.tiers[0].l : onlyText(F);
       var open = p.open === F.f;
       h += '<div class="fam' + (used ? ' used' : '') + (open ? ' open' : '') + '"><button type="button" class="fam-main" data-act="pk-fam" data-f="' + F.f + '"' + (used ? ' aria-disabled="true"' : '') + ' aria-expanded="' + open + '">' +
         '<span class="fam-t">' + modHTML(modText(top.mi)) + '</span><span class="fam-m">' + (used ? (p.mode === 'design' ? 'Already in another box' : 'Already on the item') : meta) + '</span>' +
@@ -2057,6 +2165,19 @@
       h += '</div>';
     });
     $('pk-list').innerHTML = h;
+  }
+  function runesFor(F) { return F.rune.map(function (r) { return r.rune; }).filter(function (r, i, a) { return a.indexOf(r) === i; }); }
+  /* The line under a mod that can't be rolled: the one way it gets on the item. */
+  function onlyText(F) {
+    switch (F.only) {
+      case 'alloy': return 'Alloy only';
+      case 'lich': return 'Desecration only (' + esc(F.lich[0].lich) + ')';
+      case 'tree': return plural(F.gen.length, 'tier') + ' · top needs item level ' + F.gen[0].l + ' · only on ' + esc(slotNoun2(cur().cls)) + ' from the Genesis Tree';
+      case 'other': return 'Only from an Altered Collarbone, or on ' + esc(slotNoun2(cur().cls)) + ' from the Genesis Tree';
+      case 'rune': return plural(F.rune.length, 'tier') + ' · rolls once ' + esc(quote(runesFor(F).join(' or '))) + ' is in a socket';
+      case 'blood': return 'Only from a ' + esc(F.blood[0].vials.join(' or ')) + ' (a Bloodmark)';
+      default: return 'Essence only';
+    }
   }
   /* Why a defence mod does little on a Runic Ward-only base (Runefather's Grasping Mail). */
   function deadText(F) {
@@ -2081,8 +2202,9 @@
     var mod = { id: E.newId(), s: p.side, mi: mi, mark: 'auto' };
     if (mi === null) { mod.pseudo = 'junk'; mod.mark = 'junk'; }
     if (fl.fract) mod.fract = true;
-    if (fl.desec || kind === 'lich') mod.desec = true;
-    if (fl.crafted || kind === 'alloy' || kind === 'essence') mod.crafted = true;
+    if (fl.desec) mod.desec = true;
+    if (fl.crafted) mod.crafted = true;
+    flagKind(mod, kind);
     var fn = p.onPick;
     closePicker();
     fn(mod);
@@ -2108,7 +2230,7 @@
     return s.title + (bits.length ? ': ' + bits.join(' · ') : '');
   }
   function finishText(x) {
-    if (!isFinite(x.finish)) return x.loop ? 'can’t finish (after it the steps can loop)' : 'very high to finish (it would take more than 200 magic bases)';
+    if (!isFinite(x.finish)) return x.loop ? 'can’t finish (after it the steps can loop)' : 'very high to finish (it would take more than 200 ' + baseWord()[1] + ')';
     return aboutTxt(x.finish) + (x.stop >= 0.5 ? ' until it stops again' : ' to finish');
   }
   function stepDetail(c, step, cc) {
@@ -2174,7 +2296,7 @@
     var happy = E.planCost(design, steps), cp = E.costPlan(design, st, { steps: steps });
     if (happy.stopsAt === 0) { L.push('The next step is my call: the app prices each choice on it (below).'); return L; }
     if (!happy.restart) {
-      L.push('To finish if every roll lands: ' + sumTxt(happy.div, happy.known) + (happy.base ? ', plus a magic base' : '') +
+      L.push('To finish if every roll lands: ' + sumTxt(happy.div, happy.known) + (happy.base ? ', plus a ' + baseWord()[0] : '') +
         (happy.stopsAt !== null ? ', up to step ' + (n0 + happy.stopsAt) + ', where the app needs my call' : '') + (happy.known ? '' : ' (some prices unknown)') + '.');
     }
     if (cp.capped) L.push('To finish on average: very high (' + cappedText(cp) + ').');
@@ -2198,15 +2320,17 @@
     var cat = catOf(c), b = cat.base, design = designOf(c);
     var skip = (c.st && c.st.skip) || {};
     var L = [];
-    L.push('Path of Exile 2 crafting, patch 0.5.5. This is a craft I’m working on, copied from the crafting planner app I use (PoE2 Crafting Playbook {{APP_VERSION}}). Prices are from the ' + (app.league === 'roa' ? 'Runes of Aldur' : 'Forbidden Rites') + ' league, in divines (div) and exalts (ex).');
-    L.push('How to read it: T1 is a mod’s best tier. Crafted mods come from an essence or an alloy, one per item (two with the rune Astrid’s Creativity socketed). Desecrated mods come from a desecration at the Well of Souls, one per item. The app’s odds count every eligible tier as equally likely, so they’re rough.');
+    L.push('Path of Exile 2 crafting, patch 1.0.1. This is a craft I’m working on, copied from the crafting planner app I use (PoE2 Crafting Playbook {{APP_VERSION}}). Prices are from the ' + LG_NAME[app.league] + ' league, in divines (div) and exalts (ex).');
+    L.push('How to read it: T1 is a mod’s best tier. Crafted mods come from an essence or an alloy, one per item (two with the rune Astrid’s Creativity socketed). Desecrated mods come from a desecration at the Well of Souls, one per item. Fractured mods (from a Fracturing Orb, a Forgemark or a Bloodmark at the Reforging Bench) can’t be removed or changed. The app’s odds count every eligible tier as equally likely, so they’re rough.');
     L.push('', 'THE ITEM');
     L.push(c.base + ' (' + CLS[c.cls].n + (b.sub ? ', ' + b.sub : '') + '), item level ' + c.ilvl + '.');
     var imp = implicitLines(b);
     if (imp.length) L.push('Implicit: ' + imp.join('; ') + '.');
     if (cat.caps[0] !== 3 || cat.caps[1] !== 3) L.push('As a rare it can have ' + plural(cat.caps[0], 'prefix', 'prefixes') + ' and ' + plural(cat.caps[1], 'suffix', 'suffixes') + '.');
     var sp = E.special(c.base);
-    if (sp.ring) L.push('Grasping Mail can also roll ring modifiers (the app includes them) and takes catalysts. It comes from the Grasping Orchid on the Genesis Tree (60 Breach Rings).');
+    var lim = E.limits(design);
+    if (lim.tree.length) L.push('Some mods I want (' + listAnd(lim.tree.map(function (x) { return E.famName(x.f); })) + ') only come on ' + slotNoun2(c.cls) + ' grown on Breach’s Genesis Tree, so I start from one that has them.');
+    if (sp.ring) L.push('Grasping Mail can also roll ring modifiers and the Genesis Tree’s caster and minion modifiers (the app includes them) and takes catalysts. It comes from the Grasping Orchid on the Genesis Tree (60 Breach Rings).');
     var spx = c.spc && SPECIAL[c.spc];
     if (spx) {
       L.push('It’s the app’s “' + spx.name + '” special craft idea: ' + spx.pitch + ' I mean to sell it.');
@@ -2546,7 +2670,7 @@
     }
     return { r: r };
   }
-  function tierWord(tl) { return tl.charAt(0) === 'T' ? tl : tl === 'desecrated' ? 'Desecrated' : 'Crafted'; }
+  function tierWord(tl) { return tl.charAt(0) === 'T' || /^[OB]/.test(tl) ? tl : tl === 'desecrated' ? 'Desecrated' : 'Crafted'; }
   function buildItemHTML(it, i) {
     try { return buildItemRow(it, i); } catch (e) {
       return '<li class="bld-it off"><div class="bi-head"><span class="bi-dot" aria-hidden="true"></span><div class="bi-t"><span class="bi-slot">' + esc(it.label) + '</span></div></div><p class="bi-why">This item couldn’t be read.</p></li>';
@@ -3203,7 +3327,7 @@
     if (!$('drawer').hidden) { closeDrawer(); e.preventDefault(); }
   });
   function setLeague(lg) {
-    app.league = lg === 'roa' ? 'roa' : 'fr';
+    app.league = lg === 'hc' ? 'hc' : 'sc';
     E.setLeague(app.league);
     document.querySelectorAll('[data-lg]').forEach(function (b) { b.setAttribute('aria-pressed', String(b.getAttribute('data-lg') === app.league)); });
     if (app.view === 'plan') renderPlanSteps();

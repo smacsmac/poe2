@@ -11,7 +11,9 @@ const read = (p) => fs.readFileSync(path.join(ROOT, p), 'utf8');
 const data = read('data/data.json').replace(/<\//g, '<\\/');
 /* The app version the header shows (V2, V3...): bump appVersion in package.json for every change published to main. */
 const VERSION = 'V' + JSON.parse(read('package.json')).appVersion;
-const withVersion = (t) => t.replace(/\{\{APP_VERSION\}\}/g, VERSION);
+/* The day the prices were taken, for the Reference texts: npm run prices writes it. */
+const PRICES_DATE = require('../src/prices.js').date;
+const withVersion = (t) => t.replace(/\{\{APP_VERSION\}\}/g, VERSION).replace(/\{\{PRICES_DATE\}\}/g, PRICES_DATE);
 const page = [
   '<title>PoE2 Crafting Playbook</title>',
   '<meta name="description" content="Design a Path of Exile 2 item, get a step-by-step crafting plan that re-plans as you go, and look up every crafting material.">',

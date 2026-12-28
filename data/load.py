@@ -8,6 +8,7 @@ import collections
 import glob
 import json
 import os
+import subprocess
 import sys
 
 import lupa
@@ -43,13 +44,25 @@ def load_return(path):
         return conv(lua.execute(f.read()))
 
 
+def load_optional(path):
+    """The same, for a file older PoB versions don't have."""
+    return load_return(path) if os.path.exists(path) else {}
+
+
 def load_bases():
-    """Bases/*.lua are `return function(itemBases) ... end`: call each with one shared table."""
+    """Bases/*.lua are `return function(itemBases) ... end`: call each with one shared table. Since 1.0 the table is
+    keyed by metadata id, with the base's name in `name` (several bases can share one)."""
     tbl = lua.table()
     for p in sorted(glob.glob(os.path.join(D, 'Bases', '*.lua'))):
         with open(p, encoding='utf-8') as f:
             lua.execute(f.read())(tbl)
     return conv(tbl)
+
+
+def pob_version():
+    """'cce19dd (Dec 24, 2026)': the commit the data comes from, or None outside a git checkout."""
+    r = subprocess.run(['git', '-C', D, 'log', '-1', '--date=format:%b %-d, %Y', '--format=%h (%cd)'], capture_output=True, text=True)
+    return r.stdout.strip() or None
 
 
 if __name__ == '__main__':
@@ -59,10 +72,13 @@ if __name__ == '__main__':
     veiled = load_return(os.path.join(D, 'ModVeiled.lua'))
     ess = load_return(os.path.join(D, 'Essence.lua'))
     bases = load_bases()
+    blood = load_optional(os.path.join(D, 'ModBloodmarked.lua'))      # Bloodforged mods (Bloodmarks)
+    anvil = load_optional(os.path.join(D, 'VerisiumCrafts.lua'))      # what each base becomes at the Verisium Anvil
+    renamed = load_optional(os.path.join(D, 'RenamedBases_1_0.lua'))  # pre-1.0 base names -> their 1.0 names
     out = os.path.join(HERE, 'raw.json')
     with open(out, 'w') as f:
-        json.dump({'mods': mods, 'veiled': veiled, 'ess': ess, 'bases': bases}, f)
-    print('wrote', out, '| mods', len(mods), 'veiled', len(veiled), 'essences', len(ess), 'bases', len(bases))
+        json.dump({'mods': mods, 'veiled': veiled, 'ess': ess, 'bases': bases, 'blood': blood, 'anvil': anvil, 'renamed': renamed, 'pob': pob_version()}, f)
+    print('wrote', out, '| mods', len(mods), 'veiled', len(veiled), 'bloodforged', len(blood), 'essences', len(ess), 'bases', len(bases))
     c, h = collections.Counter(), collections.Counter()
     for b in bases.values():
         c[b.get('type')] += 1

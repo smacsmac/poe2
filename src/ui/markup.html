@@ -6,7 +6,7 @@
         <span class="brand-name">Crafting Playbook</span>
       </a>
       <button type="button" class="brand-v" data-act="news-open" aria-haspopup="dialog" aria-label="Version {{APP_VERSION}}: what’s new" title="What each version added">{{APP_VERSION}}<i class="bv-dot" aria-hidden="true" hidden></i></button>
-      <span class="brand-sub">PoE2 · 0.5.5</span>
+      <span class="brand-sub">PoE2 · 1.0.1</span>
     </div>
     <nav class="tabs" aria-label="Screens">
       <button type="button" class="tab" data-go="design">Design</button>
@@ -15,7 +15,7 @@
       <button type="button" class="tab" data-go="story">Story</button>
     </nav>
     <div class="bar-tools">
-      <div class="league-wrap"><span class="league-lbl" aria-hidden="true">Prices</span><div class="league" role="group" aria-label="Prices from league"><button type="button" data-lg="fr" aria-pressed="true" title="Prices from the Forbidden Rites league"><span class="lg-l">Forbidden Rites</span><span class="lg-s">FR</span></button><button type="button" data-lg="roa" aria-pressed="false" title="Prices from the Runes of Aldur league"><span class="lg-l">Runes of Aldur</span><span class="lg-s">RoA</span></button></div></div>
+      <div class="league-wrap"><span class="league-lbl" aria-hidden="true">Prices</span><div class="league" role="group" aria-label="Prices from league"><button type="button" data-lg="sc" aria-pressed="true" title="Prices from the Conquerors of Wraeclast league"><span class="lg-l">Conquerors of Wraeclast</span><span class="lg-s">SC</span></button><button type="button" data-lg="hc" aria-pressed="false" title="Prices from the hardcore Conquerors of Wraeclast league"><span class="lg-l">Hardcore</span><span class="lg-s">HC</span></button></div></div>
       <button type="button" class="btn small quiet saved-btn" id="saved" data-state="local"><svg class="ico" aria-hidden="true"><use href="#u-check"/></svg><span class="lbl"><span class="sv-ed">Saved</span><span class="sv-ing">Saving</span></span></button>
       <button type="button" class="btn small new-btn" data-act="new-craft" aria-label="New craft" title="New craft"><svg class="ico" aria-hidden="true"><use href="#u-plus"/></svg></button>
       <button type="button" class="btn small quiet crafts-btn" id="crafts-open" aria-haspopup="dialog"><svg class="ico" aria-hidden="true"><use href="#u-stack"/></svg><span class="lbl">My crafts</span> <span class="mono" id="crafts-n"></span></button>
@@ -24,7 +24,7 @@
 </header>
 
 <main>
-  <div class="league-row"><span class="league-lbl" aria-hidden="true">Prices</span><div class="league" role="group" aria-label="Prices from league"><button type="button" data-lg="fr" aria-pressed="true" title="Prices from the Forbidden Rites league"><span class="lg-l">Forbidden Rites</span><span class="lg-s">FR</span></button><button type="button" data-lg="roa" aria-pressed="false" title="Prices from the Runes of Aldur league"><span class="lg-l">Runes of Aldur</span><span class="lg-s">RoA</span></button></div></div>
+  <div class="league-row"><span class="league-lbl" aria-hidden="true">Prices</span><div class="league" role="group" aria-label="Prices from league"><button type="button" data-lg="sc" aria-pressed="true" title="Prices from the Conquerors of Wraeclast league"><span class="lg-l">Conquerors of Wraeclast</span><span class="lg-s">SC</span></button><button type="button" data-lg="hc" aria-pressed="false" title="Prices from the hardcore Conquerors of Wraeclast league"><span class="lg-l">Hardcore</span><span class="lg-s">HC</span></button></div></div>
   <!-- DESIGN -->
   <section id="v-design" class="view" aria-labelledby="d-title">
     <div class="view-head">
@@ -96,17 +96,18 @@
           <li>List the three prefixes and three suffixes you want. The Design screen shows which side each one is on for your exact base, and what item level its top tier needs.</li>
           <li>Choose the mod for your one crafted slot. Give it to the mod that's hardest to roll, or that only exists on an essence or alloy. Astrid's Creativity, a rune, opens a second crafted slot on gear that takes sockets.</li>
           <li>Choose the mod for your one desecration. Save it for the hardest mod left and use it on the last open slot.</li>
+          <li>Check where each mod comes from. Caster and minion mods on rings and belts grow on Breach's Genesis Tree, so the item has to have them from the start. Some mods need a rune in a socket before they can roll. The picker tags them all.</li>
           <li>Loosen targets where you can. Accepting a lower tier or any resist you need, instead of one exact roll, cuts the cost a lot.</li>
         </ul>
       </div>
       <ol class="steps">
-        <li><div class="num" aria-hidden="true"><span>1</span></div><div class="step-body"><h3>Start from a magic base</h3><p>Buy one at the right item level with one prefix and one suffix you want. To make one yourself, Perfect Transmute and Greater Aug a stack of normal bases. There's no Alteration Orb, so every miss costs a base.</p><div class="uses"><button class="use" type="button" data-q="Transmutation">Transmutation ↓</button><button class="use" type="button" data-q="Augmentation">Augmentation ↓</button></div></div></li>
+        <li><div class="num" aria-hidden="true"><span>1</span></div><div class="step-body"><h3>Start from a magic base</h3><p>Buy one at the right item level with one prefix and one suffix you want. To make one yourself, Perfect Transmute and Greater Aug a stack of normal bases. There's no Alteration Orb, so every miss costs a base.</p><p>For the Genesis Tree's mods, start from a ring or belt that already has them: one you grew, or one from trade.</p><div class="uses"><button class="use" type="button" data-q="Transmutation">Transmutation ↓</button><button class="use" type="button" data-q="Augmentation">Augmentation ↓</button></div></div></li>
         <li><div class="num" aria-hidden="true"><span>2</span></div><div class="step-body"><h3>Make it rare</h3><p>If your crafted mod comes from a Lesser, Normal or Greater Essence, use it now. It adds its mod and removes nothing. Otherwise use a Perfect Regal.</p><div class="uses"><button class="use" type="button" data-q="Greater Essences">Greater Essences ↓</button><button class="use" type="button" data-q="Regal">Regal Orb ↓</button></div></div></li>
-        <li><div class="num" aria-hidden="true"><span>3</span></div><div class="step-body"><h3>Lock in the hardest side</h3><p>Slam the side with your hardest targets first, one mod at a time, using a Greater Exalted Orb with a Sinistral or Dextral Exaltation omen. If junk lands here, start over. You've only lost a base and a few orbs.</p><p>Still need an alloy or Perfect Essence? Leave a slot open on the side its mod belongs to.</p><div class="uses"><button class="use" type="button" data-q="Exalted Orb">Exalted Orb ↓</button><button class="use" type="button" data-q="Exaltation">Exaltation omens ↓</button></div></div></li>
+        <li><div class="num" aria-hidden="true"><span>3</span></div><div class="step-body"><h3>Lock in the hardest side</h3><p>Slam the side with your hardest targets first, one mod at a time, using a Greater Exalted Orb with a Sinistral or Dextral Exaltation omen. If junk lands here, start over. You've only lost a base and a few orbs.</p><p>If a target comes from a rune set, socket its rune before this slam.</p><p>Still need an alloy or Perfect Essence? Leave a slot open on the side its mod belongs to.</p><div class="uses"><button class="use" type="button" data-q="Exalted Orb">Exalted Orb ↓</button><button class="use" type="button" data-q="Exaltation">Exaltation omens ↓</button></div></div></li>
         <li><div class="num" aria-hidden="true"><span>4</span></div><div class="step-body"><h3>Fill the other side</h3><p>Same tools. Junk is acceptable on the side you'll aim your Crystallisation omen at in step 5, because the alloy or Perfect Essence can delete it. The fewer good mods share that side, the safer step 5 is.</p><div class="uses"><button class="use" type="button" data-q="Exaltation">Exaltation omens ↓</button></div></div></li>
         <li><div class="num" aria-hidden="true"><span>5</span></div><div class="step-body"><h3>Add the crafted mod</h3><p>Skip this if you used an essence in step 2. Activate the Crystallisation omen for the side holding the junk, then use the alloy or Perfect Essence. It deletes a random mod from that side and adds its guaranteed mod. With only junk on that side, the deletion can't hurt you.</p><div class="uses"><button class="use" type="button" data-q="Crystallisation">Crystallisation ↓</button><button class="use" type="button" data-q="Alloy">Alloys ↓</button><button class="use" type="button" data-q="Perfect Essences">Perfect Essences ↓</button></div></div></li>
-        <li><div class="num" aria-hidden="true"><span>6</span></div><div class="step-body"><h3>Pick the last mod</h3><p>Use a bone with the Necromancy omen for the open side, plus Abyssal Echoes for one reroll, then choose one of three at the Well of Souls. If nothing fits, Omen of Light and an Orb of Annulment remove it so you can try again.</p><div class="uses"><button class="use" type="button" data-q="bones">Bones ↓</button><button class="use" type="button" data-q="Necromancy">Necromancy ↓</button><button class="use" type="button" data-q="Echoes">Abyssal Echoes ↓</button><button class="use" type="button" data-q="Omen of Light">Omen of Light ↓</button></div></div></li>
-        <li><div class="num" aria-hidden="true"><span>7</span></div><div class="step-body"><h3>Finish</h3><p>Quality first, then Runeforge any armour you want Runic Ward on, then Divine for the numbers, then sockets and runes. Vaal last, and only if you can live with a brick.</p><div class="uses"><button class="use" type="button" data-q="Quality">Quality ↓</button><button class="use" type="button" data-q="Verisium">Verisium ↓</button><button class="use" type="button" data-q="Divine">Divine Orb ↓</button><button class="use" type="button" data-q="Vaal">Vaal Orb ↓</button></div></div></li>
+        <li><div class="num" aria-hidden="true"><span>6</span></div><div class="step-body"><h3>Pick the last mod</h3><p>Use a bone with the Necromancy omen for the open side, plus Abyssal Echoes for one reroll, then choose one of three at the Well of Souls. If nothing fits, Omen of Light and an Orb of Annulment remove it so you can try again, but the omen is one of the dearest things here. For an Otherworldly mod on jewellery or a belt, the bone is an Altered Collarbone.</p><div class="uses"><button class="use" type="button" data-q="bones">Bones ↓</button><button class="use" type="button" data-q="Necromancy">Necromancy ↓</button><button class="use" type="button" data-q="Echoes">Abyssal Echoes ↓</button><button class="use" type="button" data-q="Omen of Light">Omen of Light ↓</button></div></div></li>
+        <li><div class="num" aria-hidden="true"><span>7</span></div><div class="step-body"><h3>Finish</h3><p>A Bloodforged mod goes on once the rest is settled: a Bloodvial marks a suffix, and the Reforging Bench turns it. Then quality, then Runeforge any armour you want Runic Ward on, then Divine for the numbers, then sockets and runes. Vaal last, and only if you can live with a brick.</p><div class="uses"><button class="use" type="button" data-q="Quality">Quality ↓</button><button class="use" type="button" data-q="Verisium">Verisium ↓</button><button class="use" type="button" data-q="Divine">Divine Orb ↓</button><button class="use" type="button" data-q="Vaal">Vaal Orb ↓</button><button class="use" type="button" data-q="Bloodvial">Bloodvials ↓</button></div></div></li>
       </ol>
     </section>
 
@@ -115,12 +116,14 @@
       <ul class="rules">
         <li><b>One crafted mod, one desecrated mod</b><span>Essences and alloys share a single crafted slot. Astrid's Creativity in a socket allows a second, so socket it before that second one. Desecration has its own single slot.</span></li>
         <li><b>Activate omens first</b><span>Right-click an omen to turn it on before using the orb. Different omens stack on one orb. Two of the same kind don't.</span></li>
-        <li><b>Adding is cheap, removing isn't</b><span>Targeted removal omens cost 10 to 20 div each. Restart early instead of fixing late.</span></li>
+        <li><b>Adding is cheap, removing isn't</b><span>Targeted removal omens cost about 5 to 20 div each. Restart early instead of fixing late.</span></li>
         <li><b>Greater and Perfect only raise tiers</b><span>They set a minimum mod level for the new mod. They don't make any particular mod more likely.</span></li>
         <li><b>Whittling reads item level</b><span>It deletes the mod with the lowest required item level, which isn't always the worst mod. Hover the Chaos Orb to see which one is marked.</span></li>
         <li><b>Alloys and Perfect Essences always delete</b><span>A Crystallisation omen picks the side. The deletion is only certain when that side has one mod you'd lose.</span></li>
         <li><b>Desecrate into an empty slot</b><span>On a full item, the bone deletes a random mod before adding its own.</span></li>
         <li><b>Fracture and Vaal are permanent gambles</b><span>Fracture only when every mod is a keeper. Vaal goes last.</span></li>
+        <li><b>Forgemarks lock what they give</b><span>Every marked mod becomes a new random one on the same side, Fractured: nothing removes or changes it after that. You can mark several mods at once, but never on an item that already has a Fractured mod.</span></li>
+        <li><b>One Bloodmark per item</b><span>It replaces a suffix of your choice with a Bloodforged mod, needs item level 65, and comes out Fractured too.</span></li>
       </ul>
     </section>
 
@@ -136,6 +139,8 @@
         <div class="want2">Replace the lowest-level mod</div><div class="do"><em>Omen of Whittling</em> with a <em>Chaos Orb</em>. Add <em>Erasure</em> to keep it to one side. Hover first.</div>
         <div class="want2">Remove a mod from one side</div><div class="do"><em>Sinistral</em> or <em>Dextral Annulment</em> with an <em>Orb of Annulment</em> (random within that side)</div>
         <div class="want2">Make that removal certain</div><div class="do"><em>Fracture</em> the other mods on that side first. The fracture itself is random, so save this for valuable items.</div>
+        <div class="want2">Replace junk with a locked new roll</div><div class="do">A <em>Forgemark</em> on it, then the Reforging Bench. The new mod is random but on the same side, and it stays for good.</div>
+        <div class="want2">Add a mod currency can't roll</div><div class="do">Tagged in the picker: a ring or belt from the <em>Genesis Tree</em>, a <em>rune</em> that opens a set, an <em>Altered Collarbone</em> or a <em>Bloodvial</em></div>
         <div class="want2">Better numbers</div><div class="do"><em>Divine Orb</em>. <em>Omen of Sanctification</em> for a final 78–122% gamble.</div>
         <div class="want2">Higher tiers on new mods</div><div class="do">The <em>Greater</em> or <em>Perfect</em> version of the orb</div>
       </div>
@@ -171,7 +176,7 @@
           <tbody id="rows"></tbody>
         </table>
       </div>
-      <p class="fine" style="margin-top:.9rem;max-width:52rem">Costs are poe.ninja averages for the chosen softcore league on October 4–5, 2026. Anything under 0.1 div is shown in exalts, and anything 5 div or more is highlighted. Rows with several versions sort by their cheapest one. Everything here also trades on the in-game Currency Exchange.</p>
+      <p class="fine" style="margin-top:.9rem;max-width:52rem">Costs are poe.ninja averages for the chosen league on {{PRICES_DATE}}. Anything under 0.1 div is shown in exalts, and anything 5 div or more is highlighted. Rows with several versions sort by their cheapest one. Everything here also trades on the in-game Currency Exchange.</p>
     </section>
 
     <section id="r-example" class="mid">
@@ -185,15 +190,15 @@
             <div class="tip-rule" aria-hidden="true"><i></i></div>
             <p class="tip-group">Prefixes</p>
             <ul class="tip-mods">
-              <li><span class="mod">+(120–149) to maximum Life</span><span class="how2">magic base</span></li>
+              <li><span class="mod">+(140–159) to maximum Life</span><span class="how2">magic base</span></li>
               <li><span class="mod">+(105–124) to maximum Mana</span><span class="how2">Exalt + Sinistral Exaltation</span></li>
-              <li><span class="mod">(31–40)% increased Runic Ward</span><span class="how2">Sovereign Alloy · crafted slot</span></li>
+              <li><span class="mod">(24–30)% increased Runic Ward</span><span class="how2">Sovereign Alloy · crafted slot</span></li>
             </ul>
             <p class="tip-group">Suffixes</p>
             <ul class="tip-mods">
               <li><span class="mod">+(41–45)% to Lightning Resistance</span><span class="how2">magic base</span></li>
               <li><span class="mod">+(41–45)% to Cold Resistance</span><span class="how2">Exalt + Dextral Exaltation</span></li>
-              <li><span class="mod">(30–34)% increased Critical Damage Bonus</span><span class="how2">desecration pick</span></li>
+              <li><span class="mod">(30–34)% increased Critical Hit Chance</span><span class="how2">desecration pick</span></li>
             </ul>
           </div>
         </figure>
@@ -213,15 +218,15 @@
     <section id="r-data" class="mid">
       <div class="sec-head"><h2>About the data</h2><p>Where the numbers in this tool come from, and how far to trust them.</p></div>
       <ul class="rules">
-        <li><b>Mods, tiers and bases</b><span>Path of Building's PoE2 game data (dev branch, October 1, 2026): every base, which mods can roll on it, each tier's values and level, essences, alloys and desecrated (lich) mods.</span></li>
-        <li><b>Prices</b><span>poe.ninja averages for Forbidden Rites and Runes of Aldur, October 4–5, 2026. Switch league at the top. Prices move daily, so check before a big buy.</span></li>
+        <li><b>Mods, tiers and bases</b><span>Path of Building's PoE2 game data (dev branch, December 24, 2026, patch 1.0.1): every base, which mods can roll on it, each tier's values and level, essences, alloys, desecrated (lich) mods, the Genesis Tree's caster and minion mods, Otherworldly and Bloodforged mods, and the rune sets.</span></li>
+        <li><b>Prices</b><span>poe.ninja averages for Conquerors of Wraeclast, softcore and hardcore, {{PRICES_DATE}}. Switch league at the top. Prices move daily, so check before a big buy.</span></li>
         <li><b>Odds are rough</b><span>The game data doesn't publish spawn weights, so every eligible tier counts the same. Real odds favour common mods and low tiers, so treat a "1 in 20" as "about that, often worse for top tiers".</span></li>
         <li><b>Check in game</b><span>Hover the orb and the Well of Souls options before you commit. The game's tooltip always wins over this tool.</span></li>
       </ul>
     </section>
 
     <footer>
-      <p>Mechanics follow patch 0.5.5 and community references.</p>
+      <p>Mechanics follow patch 1.0.1 and community references.</p>
       <div class="links">
         <a href="https://poe2db.tw/us/" target="_blank" rel="noopener">poe2db: mod pools and tiers by base</a>
         <a href="https://www.craftofexile.com/?game=poe2" target="_blank" rel="noopener">Craft of Exile: simulate a craft</a>
@@ -237,7 +242,7 @@
         <p class="eyebrow">Path of Exile 2</p>
         <h1 id="s-title">The story so far</h1>
       </div>
-      <p>New to the story? Pick how much you want to read. Every length covers the whole tale up to patch 0.5, so the longer ones spoil more of the campaign.</p>
+      <p>New to the story? Pick how much you want to read. Every length covers the whole tale up to patch 1.0, so the longer ones spoil more of the campaign.</p>
     </div>
     <div class="story-wrap">
       <div class="lenpick" id="s-len" role="group" aria-label="How much to read"></div>

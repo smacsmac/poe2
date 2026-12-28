@@ -7,6 +7,8 @@
   var HAND = ['Sinistral', 'Dextral'];
   var ESS_EARLY = { lesser: 1, normal: 1, greater: 1 };
   var ESS_LATE = { perfect: 1, corrupted: 1 };
+  /* Price leagues: softcore and hardcore of the current league, the two columns of prices.js. */
+  function lgOf(lg) { return lg === 'hc' ? 'hc' : 'sc'; }
 
   function createEngine(DATA, PRICES) {
     var MODS = DATA.mods.map(function (r, i) {
@@ -17,8 +19,12 @@
     DATA.classes.forEach(function (c) { CLASS[c.id] = c; });
     var BASE = Object.create(null);   // no prototype: a base named "constructor" or "toString" finds nothing
     DATA.bases.forEach(function (b) { BASE[b.n] = b; });
-    var LEAGUE = 'fr';
-    function setLeague(lg) { LEAGUE = lg === 'roa' ? 'roa' : 'fr'; }
+    /* Names from older saves and guides (patch 1.0 renamed some bases) -> the name now. */
+    var ALIAS = Object.create(null);
+    Object.keys(DATA.alias || {}).forEach(function (n) { if (!BASE[n]) ALIAS[n] = DATA.alias[n]; });
+    function baseName(n) { return BASE[n] ? n : ALIAS[n] || null; }
+    var LEAGUE = 'sc';
+    function setLeague(lg) { LEAGUE = lgOf(lg); }
     /* Cheapest first (unknown prices last), then the higher mod level. */
     function byPrice(list) {
       return list.slice().sort(function (a, b) {
@@ -48,34 +54,41 @@
     function catalog(baseName, ilvl) {
       var key = baseName + '|' + ilvl;
       if (catCache[key]) return catCache[key];
-      var b = BASE[baseName];
+      var b = BASE[baseName] || BASE[ALIAS[baseName]];
       if (!b) return null;
       var cls = b.c;
       var byFam = new Map();
       function fam(f) {
         if (!byFam.has(f)) {
-          byFam.set(f, { f: f, s: FAMS[f].s, t: FAMS[f].t, c: FAMS[f].c, name: famName(f), tiers: [], essence: [], alloy: [], lich: [] });
+          byFam.set(f, { f: f, s: FAMS[f].s, t: FAMS[f].t, c: FAMS[f].c, name: famName(f), tiers: [], essence: [], alloy: [], lich: [], gen: [], other: [], blood: [], rune: [] });
         }
         return byFam.get(f);
       }
+      // How each mod gets onto this base (the first way listed counts): roll, essence, alloy, lich, tree, other, blood, rune
+      var kind = new Map();
+      function is(mi, k) { if (!kind.has(mi)) kind.set(mi, k); }
+      /* Numbers a family's tiers over every level (T1 is its best on this base) and keeps the ones the item level allows. */
+      function tiered(rows, put) {
+        var by = new Map();
+        rows.forEach(function (r) { var f = MODS[r.mi].f, k = f + '|' + (r.rune || ''); if (!by.has(k)) by.set(k, []); by.get(k).push(r); });
+        by.forEach(function (list) {
+          list.sort(function (a, b) { return b.l - a.l; });
+          list.forEach(function (r, i) { r.tier = i + 1; if (r.l <= ilvl) put(fam(MODS[r.mi].f), r); });
+        });
+      }
       // Tiers are numbered like the game does: T1 is the family's best tier on this base, even when the item level
       // is too low for it (an item level 80 base's best cold resistance is then T2)
-      var allTiers = new Map();
-      DATA.pools[b.p].forEach(function (mi) {
-        var m = MODS[mi];
-        if (!allTiers.has(m.f)) allTiers.set(m.f, []);
-        allTiers.get(m.f).push({ mi: mi, l: m.l });
-      });
-      allTiers.forEach(function (list, f) {
-        list.sort(function (a, b) { return b.l - a.l; });
-        list.forEach(function (t, i) { t.tier = i + 1; if (t.l <= ilvl) fam(f).tiers.push(t); });
-      });
+      tiered(DATA.pools[b.p].map(function (mi) { return { mi: mi, l: MODS[mi].l }; }), function (F, r) { F.tiers.push(r); is(r.mi, 'roll'); });
       DATA.ess.forEach(function (e) {
         var mi = e.m[cls];
         if (mi === undefined) return;
         if (mi === 'DEF3') mi = DATA.def68[String(b.p)];
         if (mi === undefined || mi === null) return;
-        fam(MODS[mi].f).essence.push({ name: e.n, tier: e.tier, mi: mi, l: MODS[mi].l });
+        var row = { name: e.n, tier: e.tier, mi: mi, l: MODS[mi].l };
+        if (e.of) row.of = e.of;   // it adds this mod one time in `of`
+        if (e.n === 'Essence of the Breach') row.fract = true;   // its mod comes out Fractured
+        fam(MODS[mi].f).essence.push(row);
+        is(mi, 'essence');
       });
       DATA.alloys.forEach(function (a) {
         var list = a.m[cls];
@@ -84,17 +97,33 @@
         list.forEach(function (mi) { if (MODS[mi].l <= ilvl && (!pick || MODS[mi].l > MODS[pick].l)) pick = mi; });
         if (pick === null) pick = list[0];
         fam(MODS[pick].f).alloy.push({ name: a.n, mi: pick, l: MODS[pick].l });
+        is(pick, 'alloy');
       });
       DATA.desec[b.p].forEach(function (mi) {
         var m = MODS[mi];
         if (!m.lich || m.l > Math.max(ilvl, 65)) return;
         fam(m.f).lich.push({ mi: mi, l: m.l, lich: m.lich });
+        is(mi, 'lich');
       });
+      // Since 1.0: the Genesis Tree's caster and minion mods (only on rings and belts it grows), Otherworldly mods (an
+      // Altered Collarbone), Bloodforged mods (a Bloodvial and the Reforging Bench) and the sets a rune unlocks
+      tiered((DATA.gen[b.p] || []).map(function (x) { return { mi: x[0], l: MODS[x[0]].l, minion: x[1] === 1 }; }), function (F, r) { F.gen.push(r); is(r.mi, 'tree'); });
+      (DATA.other[b.p] || []).forEach(function (mi) { fam(MODS[mi].f).other.push({ mi: mi, l: MODS[mi].l }); is(mi, 'other'); });
+      (DATA.blood[b.p] || []).forEach(function (x) {
+        if (MODS[x[0]].l > ilvl) return;
+        fam(MODS[x[0]].f).blood.push({ mi: x[0], l: MODS[x[0]].l, vials: x[1].split(' or ').map(function (v) { return 'Bloodvial of ' + v; }) });
+        is(x[0], 'blood');
+      });
+      var runeRows = [], sets = DATA.rune[b.p] || {};
+      Object.keys(sets).forEach(function (r) { sets[r].forEach(function (mi) { runeRows.push({ mi: mi, l: MODS[mi].l, rune: r }); }); });
+      tiered(runeRows, function (F, r) { F.rune.push(r); is(r.mi, 'rune'); });
       var sides = [[], []];
       byFam.forEach(function (F) {
         F.tiers.sort(function (a, b) { return b.l - a.l; });
         F.rollable = F.tiers.length > 0;
-        F.top = F.rollable ? F.tiers[0].mi : (F.alloy[0] || F.lich[0] || F.essence[0] || {}).mi;
+        F.top = F.rollable ? F.tiers[0].mi : (F.alloy[0] || F.lich[0] || F.essence[0] || F.gen[0] || F.other[0] || F.rune[0] || F.blood[0] || {}).mi;
+        // the one way it gets on the item when it doesn't roll there, for the picker's tag
+        F.only = F.rollable ? null : F.alloy.length ? 'alloy' : F.essence.length ? 'essence' : F.lich.length ? 'lich' : F.gen.length ? 'tree' : F.other.length ? 'other' : F.rune.length ? 'rune' : F.blood.length ? 'blood' : null;
         sides[F.s].push(F);
       });
       var order = ['Life', 'Mana & spirit', 'Defences', 'Resistances', 'Attributes', 'Damage', 'Critical', 'Speed', 'Spells', 'Skill levels', 'Minions & allies', 'Other'];
@@ -120,9 +149,25 @@
         if (mm) caps[mm[2] === 'Prefix' ? 0 : 1] += parseInt(mm[1], 10);
       });
       caps = caps.map(function (c) { return Math.max(0, c); });
-      var cat = { base: b, cls: cls, ilvl: ilvl, sides: sides, byFam: byFam, caps: caps };
+      var cat = { base: b, cls: cls, ilvl: ilvl, sides: sides, byFam: byFam, caps: caps, kind: kind, routes: new Map() };
       catCache[key] = cat;
       return cat;
+    }
+    /* A mod's best values, added up: compares mods whose levels don't (an Otherworldly mod is level 1). */
+    function strength(mi) { return strengthOf(MODS[mi].x); }
+    function strengthOf(text) {
+      return (text.replace(/\((-?[\d.]+)-(-?[\d.]+)\)/g, function (x, a, b) { return String(Math.max(Math.abs(parseFloat(a)), Math.abs(parseFloat(b)))); })
+        .match(/\d+(?:\.\d+)?/g) || []).reduce(function (n, v) { return n + parseFloat(v); }, 0);
+    }
+    var BY_LEVEL = { roll: 1, essence: 1, alloy: 1, lich: 1 };
+    /* Is this mod the target or better? By level within one way of getting it (a better tier asks a higher level), by
+       value between the ones 1.0 added and the rest. */
+    function meets(cat, mi, t) {
+      if (mi === t.mi) return true;
+      if (MODS[mi].f !== t.f) return false;
+      var a = cat.kind.get(mi) || 'roll', b = cat.kind.get(t.mi) || 'roll';
+      if (a === b || (BY_LEVEL[a] && BY_LEVEL[b])) return MODS[mi].l >= t.lv;
+      return strength(mi) >= strength(t.mi);
     }
 
     /* ---------- special bases: Grasping Mail and the Runefather's ---------- */
@@ -160,7 +205,8 @@
         project: { type: 'finish', key: a.key } };
     }
 
-    /* Options a target picker can offer for one family: rollable tiers plus special sources. */
+    /* Options a target picker can offer for one family: rollable tiers plus special sources. Only one Genesis Tree or
+       rune tier shares a family with rolled ones on gloves (Critical Hit Chance), hence the longer labels there. */
     function tierOptions(cat, f) {
       var F = cat.byFam.get(f);
       if (!F) return [];
@@ -176,54 +222,89 @@
       });
       F.alloy.forEach(function (a) { out.push({ mi: a.mi, l: a.l, label: 'Alloy', kind: 'alloy', src: a.name }); });
       F.lich.forEach(function (d) { out.push({ mi: d.mi, l: d.l, label: 'Desecrated', kind: 'lich', src: d.lich }); });
+      F.gen.forEach(function (g) { out.push({ mi: g.mi, l: g.l, label: 'T' + g.tier, kind: 'tree', src: g.minion ? 'Minion' : 'Caster' }); });
+      F.other.forEach(function (x) { out.push({ mi: x.mi, l: x.l, label: 'Otherworldly', kind: 'other' }); });
+      F.rune.forEach(function (r) { out.push({ mi: r.mi, l: r.l, label: (F.rollable ? 'Rune T' : 'T') + r.tier, kind: 'rune', src: r.rune }); });
+      F.blood.forEach(function (x) { out.push({ mi: x.mi, l: x.l, label: 'Bloodforged', kind: 'blood', src: x.vials.join(' or ') }); });
       return out;
     }
+    /* Kinds with numbered tiers: the ones to search when only a value is known. */
+    function tierKind(o) { return o.kind === 'roll' || o.kind === 'tree' || o.kind === 'rune'; }
 
     /* How a target can be obtained on this base. */
     function methods(cat, t) {
+      var key = LEAGUE + '|' + t.mi + '|' + t.lv, had = cat.routes.get(key);
+      if (!had) { had = routes(cat, t); cat.routes.set(key, had); }
+      return had;
+    }
+    function routes(cat, t) {
       var F = cat.byFam.get(t.f);
-      var m = { slam: false, essEarly: [], essLate: [], alloy: [], lich: [] };
+      var m = { slam: false, essEarly: [], essLate: [], alloy: [], lich: [], tree: [], other: [], blood: [], rune: null, impossible: true };
       if (!F) return m;
-      m.slam = F.tiers.some(function (x) { return x.l >= t.lv; });
-      F.essence.forEach(function (e) {
-        if (e.l < t.lv) return;
+      function ok(x) { return meets(cat, x.mi, t); }
+      m.slam = F.tiers.some(ok);
+      F.essence.filter(ok).forEach(function (e) {
         if (ESS_EARLY[e.tier]) m.essEarly.push(e); else if (ESS_LATE[e.tier]) m.essLate.push(e);
       });
-      F.alloy.forEach(function (a) { if (a.l >= t.lv) m.alloy.push(a); });
-      F.lich.forEach(function (d) { if (d.l >= t.lv) m.lich.push(d); });
+      m.alloy = F.alloy.filter(ok); m.lich = F.lich.filter(ok);
+      m.tree = F.gen.filter(ok); m.other = F.other.filter(ok); m.blood = F.blood.filter(ok);
       m.essEarly = byPrice(m.essEarly); m.essLate = byPrice(m.essLate); m.alloy = byPrice(m.alloy);
-      m.desec = m.slam || m.lich.length > 0;
-      m.craftOnly = !m.slam && !m.lich.length && (m.essEarly.length + m.essLate.length + m.alloy.length) > 0;
-      m.desecOnly = !m.slam && m.lich.length > 0 && !m.craftOnly;
-      m.impossible = !m.slam && !m.lich.length && !m.essEarly.length && !m.essLate.length && !m.alloy.length;
+      var craft = m.essEarly.length + m.essLate.length + m.alloy.length > 0, reveal = m.lich.length + m.other.length > 0;
+      m.craftOnly = !m.slam && !m.lich.length && craft;
+      m.desecOnly = !m.slam && reveal && !m.craftOnly;
+      var none = !m.slam && !craft && !reveal;
+      // the rune to socket before it can roll, when nothing else gives it
+      m.rune = none ? (byPrice(F.rune.filter(ok).map(function (r) { return { name: r.rune, l: r.l }; }))[0] || {}).name || null : null;
+      m.bloodOnly = none && !m.rune && m.blood.length > 0;
+      m.treeOnly = none && !m.rune && !m.bloodOnly && m.tree.length > 0;
+      m.desec = m.slam || reveal;
+      m.impossible = none && !m.rune && !m.bloodOnly && !m.treeOnly;
       return m;
+    }
+    /* Runes on the item that let it roll another set of mods: kept in st.done as 'rune:<name>', and a mod from such a
+       set on the item means its rune is in too (these runes are Socket-bound). */
+    function runeKey(name) { return 'rune:' + name; }
+    function runesOn(st, cat) {
+      var on = {};
+      Object.keys((st && st.done) || {}).forEach(function (k) { if (k.indexOf('rune:') === 0 && st.done[k]) on[k.slice(5)] = true; });
+      if (cat) ((st && st.mods) || []).forEach(function (m) {
+        if (m.mi === null || m.mi === undefined || cat.kind.get(m.mi) !== 'rune') return;
+        var r = cat.byFam.get(MODS[m.mi].f).rune.find(function (x) { return x.mi === m.mi; });
+        if (r) on[r.rune] = true;
+      });
+      return on;
     }
 
     /* ---------- odds (every tier weighted equally: real spawn weights are not in the game data) ---------- */
-    function weights(cat, sides, floor, exclude, withLich) {
+    /* What can come up on these sides: { total, per: family -> tiers }. `on` is the runes that add their sets, and
+       extra.lich / extra.other adds what a desecration can offer on top. */
+    function weights(cat, sides, floor, exclude, on, extra) {
       var total = 0, per = new Map();
       sides.forEach(function (s) {
         cat.sides[s].forEach(function (F) {
           if (exclude.has(F.f)) return;
-          var elig = [];
-          if (F.tiers.length) {
-            elig = F.tiers.filter(function (t) { return t.l >= floor; });
-            if (!elig.length) elig = [F.tiers[0]];
+          var elig = [], tiers = F.tiers;
+          var sets = on ? F.rune.filter(function (r) { return on[r.rune]; }) : [];
+          if (sets.length) tiers = tiers.concat(sets).sort(function (a, b) { return b.l - a.l; });
+          if (tiers.length) {
+            elig = tiers.filter(function (t) { return t.l >= floor; });
+            if (!elig.length) elig = [tiers[0]];
           }
-          if (withLich) elig = elig.concat(F.lich);
+          if (extra && extra.lich) elig = elig.concat(F.lich);
+          if (extra && extra.other) elig = elig.concat(F.other);
           if (!elig.length) return;
           per.set(F.f, elig);
           total += elig.length;
         });
       });
-      return { total: total, per: per };
+      return { cat: cat, total: total, per: per };
     }
     function hitShare(W, targets) {
       if (!W.total) return 0;
       var h = 0;
       targets.forEach(function (t) {
         var e = W.per.get(t.f) || [];
-        h += e.filter(function (x) { return x.l >= t.lv; }).length;
+        h += e.filter(function (x) { return meets(W.cat, x.mi, t); }).length;
       });
       return h / W.total;
     }
@@ -238,7 +319,7 @@
     function price(key, league) {
       var row = PRICES.p[key];
       if (!row) return null;
-      var v = row[league === 'roa' ? 1 : 0];
+      var v = row[league === 'hc' ? 1 : 0];
       return v === null || v === undefined ? null : v;
     }
     function matsCost(mats, league) {
@@ -250,9 +331,18 @@
       return { sum: sum, known: known };
     }
 
-    /* Augment sockets: armour, weapons and off-hands except quivers, plus the few jewellery bases made for socketed items. */
-    var SOCKET_CLS = /^(helmet|body|gloves|boots|shield|buckler|focus|wand|staff|sceptre|bow|crossbow|spear|mace1|mace2|qstaff|talisman)$/;
-    function socketable(b) { return !!b && (SOCKET_CLS.test(b.c) || /Socketed Items/.test(b.im || '')); }
+    function aboutDiv(v) { return v < 1 ? 'under 1 div' : 'about ' + (v < 10 ? Math.round(v * 10) / 10 : Math.round(v)) + ' div'; }
+
+    function isArmour(cls) { return /^(helmet|body|gloves|boots|shield|buckler|focus)$/.test(cls); }
+    function isMartial(cls) { return CLASS[cls].g === 'Martial weapon'; }
+    function isCaster(cls) { return CLASS[cls].g === 'Caster weapon'; }
+    function isWeapon(cls) { return isMartial(cls) || isCaster(cls); }
+    function isJewel(cls) { return CLASS[cls].g === 'Jewellery'; }
+    /* Augment sockets: armour, weapons and off-hands except quivers, plus the few jewellery bases made for socketed
+       items. Bejewelled bases (ns) have jewel sockets and can't get any. */
+    function socketable(b) { return !!b && !b.ns && (isArmour(b.c) || isWeapon(b.c) || /Socketed Items/.test(b.im || '')); }
+    /* How many Artificer's Orbs can normally add: two on body armour and two-handed weapons, one on the rest. */
+    function normalSockets(b) { return !socketable(b) ? 0 : /^(body|staff|bow|crossbow|mace2|qstaff|talisman|sword2|trap)$/.test(b.c) ? 2 : 1; }
 
     /* ---------- state analysis ---------- */
     function targetsOf(design, st) {
@@ -276,7 +366,7 @@
           m.accepted = false;
           m.counts = false;
           if (m.mark === 'junk') status = 'junk';
-          else if (t && mod.l >= t.lv) { status = 'hit'; filled.add(t); }
+          else if (t && meets(cat, m.mi, t)) { status = 'hit'; filled.add(t); }
           else if (t && m.mark === 'keep') { status = 'hit'; filled.add(t); m.accepted = true; }
           else if (m.mark === 'keep') status = 'keep';
           else if (t) status = 'low';
@@ -309,6 +399,8 @@
         T: T, sides: sides, present: present,
         craftedCount: crafted, craftCap: craftCap, craftedUsed: crafted >= craftCap,
         desecUsed: st.mods.some(function (m) { return m.desec; }),
+        desecKept: st.mods.some(function (m) { return m.desec && (m.fract || m.status === 'hit' || m.status === 'keep'); }),
+        on: runesOn(st, cat), fract: st.mods.some(function (m) { return m.fract; }),
         hits: sides[0].hits.length + sides[1].hits.length
       };
     }
@@ -331,9 +423,12 @@
     function tName(t) { return famName(t.f); }
 
     function hardness(cat, A, t) {
-      var W = weights(cat, [FAMS[t.f].s], 35, A.present, false);
-      return hitShare(W, [t]);
+      var rune = methods(cat, t).rune, on = A.on;
+      if (rune && !on[rune]) { on = Object.assign({}, on); on[rune] = true; }
+      return hitShare(weights(cat, [FAMS[t.f].s], 35, A.present, on), [t]);
     }
+    /* Can an Exalted, Regal or Chaos Orb land it now? A rune's mods roll once the rune is socketed. */
+    function rolls(cat, A, t) { var m = methods(cat, t); return m.slam || !!(m.rune && A.on[m.rune]); }
     /* Hardest target first. Ties go to the higher mod level, then the family, so the order of the design's boxes
        never decides what the plan does. */
     function byHardness(cat, A) {
@@ -358,16 +453,19 @@
       if (S.junk.length) return x;
       if (S.hits.length) return -1;
       if ([cp].concat(cp.next || []).filter(deletes).length > 1) return x;
-      var buy = S.unfilled.some(function (t) { return t !== cp.t && !(eb && eb.t === t) && methods(cat, t).slam; });
+      var buy = S.unfilled.some(function (t) { return t !== cp.t && !(eb && eb.t === t) && rolls(cat, A, t); });
       return buy ? -1 : x;
     }
 
     /* What a deleting crafted mod is, for the steps that use one: Perfect and corrupted essences are less familiar than alloys. */
     function craftIntro(cp) {
       if (cp.via !== 'essLate') return '';
-      return cp.src.tier === 'corrupted'
-        ? 'The ' + cp.src.name + ' is a corrupted essence. On a rare it removes a random mod and adds its own, which counts as a crafted modifier. Buy it on the Currency Exchange, or make one by using a Remnant of Corruption on an essence monolith. '
-        : 'A Perfect Essence on a rare removes a random mod and adds its own, which counts as a crafted modifier. ';
+      var n = cp.src.name, base = ' removes a random mod from a rare and adds its own, which counts as a crafted modifier. ';
+      if (/Sanguar|Bloodbound/.test(n)) return 'The ' + n + ', new in patch 1.0.1,' + base + 'The plan assumes Crystallisation omens work on it, as they do on corrupted essences: check the omen before you spend. ';
+      if (cp.src.fract) return 'The ' + n + base + 'It comes out Fractured, so it stays for good. The Genesis Tree can make one (Crystallised Form, 2% of the currency it grows), or buy it on the Currency Exchange. ';
+      if (cp.src.tier === 'corrupted') return 'The ' + n + ' is a corrupted essence. On a rare it removes a random mod and adds its own, which counts as a crafted modifier. Buy it on the Currency Exchange, or make one by using a Remnant of Corruption on an essence monolith. ';
+      return 'A Perfect Essence on a rare removes a random mod and adds its own, which counts as a crafted modifier. ' +
+        (cp.src.of ? 'This one adds one of ' + cp.src.of + ' attributes at random. ' : '');
     }
     function craftRoute(cat, t, st) {
       var m = methods(cat, t);
@@ -451,11 +549,106 @@
         return { kind: 'stop', title: 'This item is corrupted', how: 'Corrupted items can’t be changed by crafting currency. Start a new base to keep crafting.', mats: [], outcomes: [{ label: 'Start a new base', o: { type: 'restart' } }] };
       }
       if (!allUnfilled.length) return finishStep(design, st, A, cat);
-      if (st.rarity === 'none') return baseStep(design, st, A, cat);
+      var grown = allUnfilled.filter(function (t) { return methods(cat, t).treeOnly; });
+      if (st.rarity === 'none') return grown.length ? treeStep(design, A, cat, grown) : baseStep(design, st, A, cat);
+      if (grown.length) {
+        var it = CLASS[cat.cls].n.toLowerCase();
+        return lostStep(A, grown, 'This ' + it + ' can’t get ' + listAnd(grown.map(tName)),
+          'Only the Genesis Tree puts ' + (grown.length > 1 ? 'them' : 'it') + ' on ' + an(it) + ', while it grows it. No currency adds ' + (grown.length > 1 ? 'them' : 'it') + ' afterwards.',
+          'Start from ' + an(it) + ' that has ' + (grown.length > 1 ? 'them' : 'it'));
+      }
       var step = st.rarity === 'magic' ? magicStep(design, st, A, cat) : rareStep(design, st, A, cat);
       /* A second crafted modifier needs Astrid's Creativity socketed first, so it goes in right before that step. */
       if ((step.kind === 'craft' || step.kind === 'essence') && A.craftCap > 1 && A.craftedCount >= 1 && !(st.done && st.done.astrid)) return runeStep(step);
       return step;
+    }
+
+    /* Targets nothing can add to this item any more: start over, or go on without them. */
+    function lostStep(A, lost, title, how, fresh, warn) {
+      var options = [{ key: 'restart', label: fresh || 'Start a new base', mats: [], p: 1, cost: 0, exp: 0, text: 'Throws this item away and starts over.',
+        outcomes: [{ label: fresh || 'Start a new base', o: { type: 'restart' } }], project: { type: 'restart' } }];
+      lost.forEach(function (t, i) {
+        options.push({ key: i ? 'settle-' + t.f : 'settle', skip: true, label: 'Skip ' + tName(t), mats: [], p: 1, cost: 0, exp: 0,
+          text: 'Finish without ' + tName(t) + '. Costs nothing, and you can bring it back later.',
+          outcomes: [{ label: 'Skip ' + tName(t), o: { type: 'skip', f: t.f } }], project: { type: 'skip', f: t.f } });
+      });
+      if (A.hits > 1) options.push(options.shift());   // the suggested one first
+      var rec = options[0];
+      return { kind: 'lost', title: title, how: how, mats: [], options: options, recommended: rec.key, warn: warn || [], outcomes: rec.outcomes, project: rec.project,
+        note: A.hits > 1 ? 'You have ' + A.hits + ' of your mods on it, so going on without ' + (lost.length > 1 ? 'one' : 'it') + ' is usually the better deal.' : null };
+    }
+
+    /* The Genesis Tree's passives that put its caster and minion mods on what it grows: they can roll, always one, always two. */
+    var TREE = {
+      ring: { gift: 'Signet Wombgift', Caster: ['First Working', 'Natural Weaving', 'Overtaken by Power'], Minion: ['Hand in the Grave', 'Corpse’s Clutch', 'Buried Alive'] },
+      belt: { gift: 'Banded Wombgift', Caster: ['Imperfect Sacrifice', 'Sorcerer’s Scar', 'Branded With Hexes'], Minion: ['Stench of Carrion', 'Necrosis', 'Wrapped in Dread'] }
+    };
+    function treeKind(cat, t) { return methods(cat, t).tree[0].minion ? 'Minion' : 'Caster'; }
+    /* A ring or belt with mods only the Genesis Tree makes: it has to start from one that already has them. */
+    function treeStep(design, A, cat, grown) {
+      var it = CLASS[cat.cls].n.toLowerCase(), T = TREE[cat.cls], ilvl = needIlvl(design, cat), many = grown.length > 1;
+      var kinds = ['Caster', 'Minion'].map(function (k) { return { k: k, n: grown.filter(function (t) { return treeKind(cat, t) === k; }).length }; }).filter(function (x) { return x.n; });
+      var nodes = kinds.map(function (x) { return x.n > 1 ? T[x.k][2] + ' (always two ' + x.k + ' mods)' : T[x.k][1] + ' (always ' + an(x.k) + ' mod)'; });
+      var names = grown.map(function (t) { return tName(t) + ' (' + labelTier(cat, t) + '+)'; });
+      var mods = grown.map(targetMod);
+      var luck = kinds.filter(function (x) { return x.n > 2; }).map(function (x) { return 'The tree guarantees two ' + x.k + ' mods at most, so a third is luck: expect to look for a while, or drop one.'; });
+      return {
+        kind: 'base', key: 'tree', title: 'Get ' + an(it) + ' from the Genesis Tree',
+        how: 'Only the Genesis Tree (Breach) puts ' + listAnd(grown.map(tName)) + ' on ' + an(it) + ', and no currency adds ' + (many ? 'them' : 'it') + ' later, so start from one that already has ' + (many ? 'them' : 'it') +
+          '. Buy it on trade, or grow it from ' + an(T.gift) + ' at the Monastery of the Keepers with ' + listAnd(nodes) + ' on the tree. Guides say the Wombgift’s level sets the item level.',
+        spec: [{ k: 'Base', v: buyName(cat.base.n) }, { k: 'Item level', v: ilvl + '+' }, { k: 'From the tree', v: names.join(' and ') }],
+        mats: [], odds: null, warn: luck,
+        note: 'Its other mods count too. Paste it with Import on the item card, or fill them in, and the plan works from there.',
+        outcomes: [{ label: 'Got it', o: { type: 'setBase', rarity: 'rare', mods: mods } }, { label: 'It has other mods too', edit: true }],
+        project: { type: 'setBase', rarity: 'rare', mods: mods }
+      };
+    }
+
+    /* A Bloodforged target (1.0): the vial that gives it, and the odds. An item takes one Bloodmark, and none once
+       something on it is Fractured. `extra`: other Bloodforged targets, which can't fit too. */
+    function bloodPlan(cat, A) {
+      var want = A.sides[0].unfilled.concat(A.sides[1].unfilled).filter(function (t) { return methods(cat, t).bloodOnly; });
+      if (!want.length) return null;
+      var t = want[0], side = FAMS[t.f].s, best = null, seen = {};
+      methods(cat, t).blood.forEach(function (b) { b.vials.forEach(function (v) { seen[v] = 1; }); });
+      Object.keys(seen).forEach(function (v) {
+        var n = 0, hit = 0;
+        cat.sides[side].forEach(function (F) {
+          if (A.present.has(F.f)) return;
+          F.blood.forEach(function (x) { if (x.vials.indexOf(v) < 0) return; n += 1; if (meets(cat, x.mi, t)) hit += 1; });
+        });
+        var c = price(v, LEAGUE), row = { t: t, s: side, vial: v, n: n, p: n ? hit / n : 0, c: c === null ? Infinity : c };
+        if (!best || row.p > best.p || (row.p === best.p && row.c < best.c)) best = row;
+      });
+      best.extra = want.slice(1);
+      return best;
+    }
+    function bloodStep(cat, A, bp, warn) {
+      var m = A.sides[bp.s].junkRem[0], n = tName(bp.t);
+      var got = Object.assign(targetMod(bp.t), { fract: true }); delete got.est;
+      return {
+        kind: 'blood', side: bp.s, title: 'Bloodforge ' + n,
+        how: 'Use a ' + bp.vial + ' on the item and choose ' + modLabel(m) + ': a Bloodmark takes its place. Then reforge the item at Varric’s Reforging Bench, and the mark becomes a random Bloodforged modifier, one of ' + bp.n + ' here.',
+        mats: [{ k: bp.vial, n: bp.vial }],
+        odds: { p: bp.p, what: 'that it becomes ' + n },
+        note: 'It comes out Fractured: a hit can’t be lost later, and a miss can’t be removed, which is why this comes before the dear steps. Nothing can be marked again after that, so Forgemark any other junk you want gone before you reforge.',
+        warn: warn,
+        outcomes: [{ label: 'Got ' + n, o: { type: 'craft', remove: m.id, mods: [got] }, aim: true },
+          { label: 'Something else', pick: { s: bp.s, mark: 'auto', remove: m.id, fract: true, only: 'blood' } }],
+        project: { type: 'craft', remove: m.id, mods: [got] }
+      };
+    }
+
+    /* A rune that lets the item roll another set of mods (Kolr's Hunt: Marksman mods on gloves). */
+    function unlockStep(cat, rune, wants) {
+      return {
+        kind: 'rune', key: runeKey(rune), title: 'Socket ' + rune.replace(/'/g, '’'),
+        how: listAnd(wants.map(tName)) + (wants.length > 1 ? ' only roll' : ' only rolls') + ' on an item with ' + rune.replace(/'/g, '’') + ' in it: the rune adds its own set of mods to what the item can roll. If it has no empty augment socket, add one with an Artificer’s Orb, then socket the rune. It can’t be taken out again.',
+        mats: [{ k: 'artificer', n: 'Artificer’s Orb', opt: true }, { k: rune, n: rune.replace(/'/g, '’') }],
+        note: 'It goes in now, so the next rolls can land ' + (wants.length > 1 ? 'them' : 'it') + '. The odds below count the bigger pool from then on.',
+        outcomes: [{ label: 'Done', o: { type: 'finish', key: runeKey(rune) } }],
+        project: { type: 'finish', key: runeKey(rune) }
+      };
     }
 
     function runeStep(then) {
@@ -472,7 +665,10 @@
     function needIlvl(design, cat) {
       var lv = cat.base.lv;
       targetsOf(design, null).forEach(function (side) {
-        side.forEach(function (t) { if (methods(cat, t).slam) lv = Math.max(lv, t.lv); });
+        side.forEach(function (t) {
+          var m = methods(cat, t);
+          if (m.slam || m.rune || m.treeOnly || m.bloodOnly) lv = Math.max(lv, t.lv);
+        });
       });
       return lv;
     }
@@ -483,9 +679,9 @@
       var needsSacrifice = cp && (cp.via === 'alloy' || cp.via === 'essLate');
       /* The target an essence will add at the magic-to-rare step stays off the base. */
       var essB = cp && cp.via === 'essEarly' ? null : essenceBonus(cat, A, { rarity: 'magic' }, cp);
-      var xSide = junkSide(cat, A, cp, essB);
+      var xSide = junkSide(cat, A, cp, essB), bp = bloodPlan(cat, A), mark = false;
       [0, 1].forEach(function (s) {
-        if (s === xSide) { sacrifice = s; return; }
+        if (s === xSide) { sacrifice = s; mark = !!(bp && bp.s === s); return; }
         var cands = A.sides[s].unfilled.filter(function (t) {
           if (cp && cp.t === t) return false;
           if (essB && essB.t === t) return false;
@@ -493,13 +689,15 @@
         });
         cands.sort(byHardness(cat, A));
         if (cands.length) picks[s] = cands[0];
+        else if (bp && bp.s === s) { sacrifice = s; mark = true; }   // any mod there: the Bloodmark takes its place
         if (cands.length > 1 && hardness(cat, A, cands[1]) === hardness(cat, A, cands[0])) alts[s] = cands[1];
       });
       var ilvl = needIlvl(design, cat);
       var parts = [];
       if (picks[0]) parts.push(tName(picks[0]) + ' (' + labelTier(cat, picks[0]) + '+)');
       if (picks[1]) parts.push(tName(picks[1]) + ' (' + labelTier(cat, picks[1]) + '+)');
-      var sacText = sacrifice !== null ? ' Any ' + SIDE[sacrifice] + ' is fine on the other side: it becomes the junk the ' + cp.src.name + ' deletes later.'
+      var sacText = mark ? ' Any ' + SIDE[sacrifice] + ' is fine: a Bloodmark takes its place later.'
+        : sacrifice !== null ? ' Any ' + SIDE[sacrifice] + ' is fine on the other side: it becomes the junk the ' + cp.src.name + ' deletes later.'
         : needsSacrifice && parts.length ? ' Buying ' + (parts.length > 1 ? 'them' : 'it') + ' costs far less than adding ' + (parts.length > 1 ? 'them' : 'it') + ' later. The ' + cp.src.name + ' still needs a mod to delete: the plan adds junk for it once the item is rare.' : '';
       var swaps = [0, 1].filter(function (s) { return alts[s]; }).map(function (s) { return tName(alts[s]) + ' (' + labelTier(cat, alts[s]) + '+) instead of ' + tName(picks[s]); });
       if (swaps.length) sacText += ' ' + (swaps.length > 1 ? swaps.join(', or ') + ', works just as well: each pair is' : swaps[0] + ' works just as well: they’re') + ' equally hard to add later.';
@@ -507,7 +705,7 @@
       if (picks[0]) mods.push(targetMod(picks[0]));
       if (picks[1]) mods.push(targetMod(picks[1]));
       if (sacrifice !== null) mods.push({ id: newId(), s: sacrifice, mi: null, pseudo: 'any', mark: 'junk' });
-      var rollW = weights(cat, [0, 1], 70, new Set(), false);
+      var rollW = weights(cat, [0, 1], 70, new Set());
       var pRoll = 0;
       var aimList = picks.filter(Boolean);
       if (aimList.length) pRoll = hitShare(rollW, [aimList[0]]);
@@ -534,8 +732,13 @@
       if (!F) return '';
       var tt = F.tiers.find(function (x) { return x.mi === t.mi; });
       if (tt) return 'T' + tt.tier;
-      if (F.alloy.some(function (a) { return a.mi === t.mi; })) return 'alloy';
-      if (F.lich.some(function (a) { return a.mi === t.mi; })) return 'desecrated';
+      var has = function (list) { return list.find(function (a) { return a.mi === t.mi; }); };
+      if (has(F.alloy)) return 'alloy';
+      if (has(F.lich)) return 'desecrated';
+      var g = has(F.gen) || has(F.rune);
+      if (g) return 'T' + g.tier;
+      if (has(F.other)) return 'Otherworldly';
+      if (has(F.blood)) return 'Bloodforged';
       return 'essence';
     }
 
@@ -548,7 +751,7 @@
       // junk on a side that should hold a target: the base missed
       for (var s = 0; s < 2; s++) {
         var S = A.sides[s];
-        if (S.junk.length && s !== xSide && S.unfilled.some(function (t) { return t !== (cp && cp.t); })) {
+        if (S.junk.length && s !== xSide && S.unfilled.some(function (t) { return t !== (cp && cp.t) && !(eb && eb.t === t) && methods(cat, t).slam; })) {
           var bad = S.junk[0];
           return {
             kind: 'fixMagic', title: 'This base missed on the ' + SIDE[s],
@@ -575,9 +778,19 @@
               project: { type: 'add', mods: [mod] }
             };
           }
-          var aims = S2.unfilled.filter(function (t) { return methods(cat, t).slam && !(cp && cp.t === t) && !(eb && eb.t === t); });
+          var aims = S2.unfilled.filter(function (t) { return rolls(cat, A, t) && !(cp && cp.t === t) && !(eb && eb.t === t); });
+          if (!aims.length && S2.unfilled.some(function (t) { return methods(cat, t).bloodOnly; })) {
+            var any = { id: newId(), s: s2, mi: null, pseudo: 'any', mark: 'junk' };
+            return {
+              kind: 'aug', side: s2, title: 'Add a ' + SIDE[s2] + ' to mark',
+              how: 'Use an Orb of Augmentation. Any ' + SIDE[s2] + ' works: a Bloodmark takes its place once the item is rare.',
+              mats: [{ k: 'aug', n: 'Orb of Augmentation' }],
+              outcomes: [{ label: 'Done', o: { type: 'add', mods: [any] } }],
+              project: { type: 'add', mods: [any] }
+            };
+          }
           if (aims.length) {
-            var Wg = weights(cat, [s2], 44, A.present, false), Wp = weights(cat, [s2], 70, A.present, false);
+            var Wg = weights(cat, [s2], 44, A.present, A.on), Wp = weights(cat, [s2], 70, A.present, A.on);
             var pg = hitShare(Wg, aims), pp = hitShare(Wp, aims);
             var best = aims.slice().sort(byLikely(Wg))[0];
             return {
@@ -606,8 +819,8 @@
         };
       }
       var aimsR = [];
-      [0, 1].forEach(function (s) { A.sides[s].unfilled.forEach(function (t) { if (methods(cat, t).slam && !(cp && cp.t === t)) aimsR.push(t); }); });
-      var Wr = weights(cat, [0, 1], 50, A.present, false);
+      [0, 1].forEach(function (s) { A.sides[s].unfilled.forEach(function (t) { if (rolls(cat, A, t) && !(cp && cp.t === t)) aimsR.push(t); }); });
+      var Wr = weights(cat, [0, 1], 50, A.present, A.on);
       var pr = hitShare(Wr, aimsR);
       var outs = aimsR.map(function (t) { return { label: 'Got ' + tName(t), o: { type: 'rare', mods: [targetMod(t)] } }; });
       outs.push({ label: 'Something else (prefix)', pick: { s: 0, mark: 'auto', rare: true } });
@@ -617,11 +830,13 @@
       var bestR = projAims.slice().sort(byLikely(Wr))[0];
       var proj = { type: 'rare', mods: bestR ? [targetMod(bestR)] : [] };
       return {
-        kind: 'regal', title: 'Make it rare',
-        how: 'Use a Perfect Regal Orb. It makes the item rare and adds one random mod at mod level 50 or higher.' + (aimsR.length ? ' Hoping for ' + list(aimsR.map(tName)) + '.' : ''),
-        mats: [{ k: 'pregal', n: 'Perfect Regal Orb' }],
+        kind: 'regal', title: 'Make it rare', floor: aimsR.length ? 50 : 0,
+        how: aimsR.length ? 'Use a Perfect Regal Orb. It makes the item rare and adds one random mod at mod level 50 or higher. Hoping for ' + list(aimsR.map(tName)) + '.'
+          : 'Use a plain Regal Orb. It makes the item rare and adds one random mod.',
+        mats: [aimsR.length ? { k: 'pregal', n: 'Perfect Regal Orb' } : { k: 'regal', n: 'Regal Orb' }],
         odds: aimsR.length ? { p: pr, what: 'to add a target' } : null,
-        note: needsSacrifice ? 'Whatever it adds is fine. Junk on the ' + SIDE[xSide] + ' side is the sacrifice for the ' + cp.src.name + '.' : 'A miss isn’t fatal: tell the planner what landed and it will route around it.',
+        note: needsSacrifice ? 'Whatever it adds is fine. Junk on the ' + SIDE[xSide] + ' side is the sacrifice for the ' + cp.src.name + '.'
+          : aimsR.length ? 'A miss isn’t fatal: tell the planner what landed and it will route around it.' : 'None of your targets can land here, so a better orb would be wasted.',
         outcomes: outs,
         project: proj
       };
@@ -637,9 +852,11 @@
       }
       if (cp && cp.via === 'essEarlyLost') warn.push(tName(cp.t) + ' at this tier only comes from a ' + cp.src.name + ', which needs a magic item. Start a new base to get it.');
 
-      /* Craft-only targets with no crafted slot left can't be helped by making room; craftCapStep explains them. */
+      /* Craft-only targets with no crafted slot left can't be helped by making room; craftCapStep explains them. Nor can
+         desecrated-only ones while a desecrated mod you want holds the one slot for them: the last stop explains those. */
       var stuck = A.craftedUsed ? A.sides[0].unfilled.concat(A.sides[1].unfilled).filter(function (t) { return methods(cat, t).craftOnly; }) : [];
-      var live = function (S) { return S.unfilled.filter(function (t) { return stuck.indexOf(t) < 0; }); };
+      var live = function (S) { return S.unfilled.filter(function (t) { return stuck.indexOf(t) < 0 && !noDesec(cat, A, t); }); };
+      var bp = bloodPlan(cat, A);
 
       // 0) a removal will be needed later anyway: if starting over is the cheaper fix, say so before spending more
       {
@@ -648,6 +865,7 @@
           var Xd = [0, 1].filter(function (x) { return A.sides[x].junkRem.length; }).sort(function (a, b) { return deficit[b] - deficit[a]; })[0];
           if (Xd !== undefined) deficit[Xd] -= 1;
         }
+        if (bp && !A.fract && A.sides[bp.s].junkRem.length) deficit[bp.s] -= 1;   // the Bloodmark takes the junk's place
         var doomed = [0, 1].find(function (x) { return deficit[x] > 0 && A.sides[x].junkRem.length; });
         if (doomed !== undefined) {
           var early = removalStep(design, st, A, cat, doomed, warn);
@@ -655,9 +873,22 @@
         }
       }
 
+      // 0b) a Bloodforged target: a gamble that can cost the item, so it comes before anything dear
+      if (bp) {
+        var B = A.sides[bp.s], bn = tName(bp.t);
+        if (bp.extra.length) warn.push('An item takes one Bloodmark, so ' + list(bp.extra.map(tName)) + ' can’t also be added.');
+        if (A.fract) return lostStep(A, [bp.t], bn + ' can’t be added any more',
+          'It comes from a Bloodmark, and an item with a Fractured modifier can’t be marked. ' + (B.junk.some(function (m) { return m.fract; }) ? 'The one try this item had missed.' : 'This one already has a Fractured modifier.'), null, warn);
+        if (B.junkRem.length) return bloodStep(cat, A, bp, warn);
+        if (B.open > 0) return junkStep(cat, A, bp.s, dp, warn, { title: 'Add a ' + SIDE[bp.s] + ' to mark',
+          how: 'A Bloodmark takes the place of a ' + SIDE[bp.s] + ', so the item needs one you don’t want', again: 'keep it and add another.' });
+        return lostStep(A, [bp.t], 'No ' + SIDE[bp.s] + ' left to mark for ' + bn, 'A Bloodmark takes the place of a ' + SIDE[bp.s] + ', and you want every one on the item. Mark one as junk, skip a target, or start a new base.', null, warn);
+      }
+
       // 1) crafted step that deletes a mod
       if (cp && (cp.via === 'alloy' || cp.via === 'essLate')) {
-        var yc = FAMS[cp.t.f].s;
+        var yc = FAMS[cp.t.f].s, of = cp.src.of || 1;
+        var made = function () { var m = { id: newId(), s: yc, mi: cp.src.mi, mark: 'auto', crafted: true }; if (cp.src.fract) m.fract = true; return m; };
         var cands = [];
         [0, 1].forEach(function (X) {
           var S = A.sides[X];
@@ -670,25 +901,26 @@
         if (cands.length) {
           var c = cands[0];
           var S = A.sides[c.X];
-          var newMod = { id: newId(), s: yc, mi: cp.src.mi, mark: 'auto', crafted: true };
+          var newMod = made();
           var outs = S.removable.map(function (m) {
-            return { label: 'It deleted ' + modLabel(m), o: { type: 'craft', remove: m.id, mods: [newMod] }, bad: m.status === 'hit' || m.status === 'keep' };
+            return { label: (of > 1 ? 'Got it, and it deleted ' : 'It deleted ') + modLabel(m), o: { type: 'craft', remove: m.id, mods: [newMod] }, bad: m.status === 'hit' || m.status === 'keep' };
           });
           outs.sort(function (a, b) { return a.bad - b.bad; });
-          var how = craftIntro(cp) + 'Activate ' + omenCr(c.X).n + ', then use the ' + cp.src.name + '. It deletes a random ' + SIDE[c.X] + ' and adds ' + MODS[cp.src.mi].x + ' as a ' + SIDE[yc] + '.';
+          if (of > 1) outs.push({ label: 'It added another one', edit: true });
+          var how = craftIntro(cp) + 'Activate ' + omenCr(c.X).n + ', then use the ' + cp.src.name + '. It deletes a random ' + SIDE[c.X] + ' and adds ' + (of > 1 ? 'the attribute you want one time in ' + of : MODS[cp.src.mi].x) + ' as a ' + SIDE[yc] + '.';
           var note = c.p >= 0.995 ? 'Every ' + SIDE[c.X] + ' on the item is junk, so the deletion can only hit junk.' :
             'The ' + SIDE[c.X] + ' side also holds ' + listAnd(S.removable.filter(function (m) { return m.status !== 'junk' && m.status !== 'low'; }).map(modLabel)) + ', so this can delete a good mod. If it does, tell the planner and it will re-route.';
           return {
             kind: 'craft', side: c.X, title: 'Add ' + tName(cp.t) + ' with the ' + cp.src.name, how: how,
             mats: [omenCr(c.X), { k: cp.src.name, n: cp.src.name }],
-            odds: { p: c.p, what: 'that the deletion hits junk' }, note: note, warn: warn,
+            odds: { p: c.p / of, what: of > 1 ? 'to add ' + tName(cp.t) + ' and delete junk' : 'that the deletion hits junk' }, note: note, warn: warn, of: of,
             outcomes: outs,
             project: { type: 'craft', remove: S.junkRem[0].id, mods: [newMod] }
           };
         }
         // no junk yet: make a sacrifice for it to delete, on a side that holds nothing worth keeping when there is one
         var X2 = 1 - yc;
-        var clean = function (x) { return !A.sides[x].mods.some(function (m) { return m.status === 'hit' || m.status === 'keep'; }); };
+        var clean = function (x) { return !A.sides[x].mods.some(function (m) { return (m.status === 'hit' || m.status === 'keep') && !m.fract; }); };
         var bothOpen = A.sides[X2].open > 0 && A.sides[yc].open > 0;
         var sx = bothOpen && clean(X2) ? X2 : (A.sides[yc].open > 0 && clean(yc)) ? yc : null;
         if (sx === null) {
@@ -699,34 +931,20 @@
         }
         if (sx !== null) {
           var same = sx === yc;
-          var aims2 = A.sides[sx].unfilled.filter(function (t) { return methods(cat, t).slam && !(dp && dp.t === t); });
-          var W2 = weights(cat, [sx], 0, A.present, false);
-          var pHit = hitShare(W2, aims2);
-          var junkMod = { id: newId(), s: sx, mi: null, pseudo: 'any', mark: 'junk' };
-          var o2 = aims2.map(function (t) { return { label: 'Got ' + tName(t) + ' (keep it)', o: { type: 'add', mods: [targetMod(t)] } }; });
-          o2.unshift({ label: 'Got junk (good)', o: { type: 'add', mods: [junkMod] } });
-          o2.push({ label: 'Pick what landed', pick: { s: sx, mark: 'auto' } });
-          return {
-            kind: 'sacrifice', side: sx, title: 'Add a ' + SIDE[sx] + ' to sacrifice',
+          return junkStep(cat, A, sx, dp, warn, { title: 'Add a ' + SIDE[sx] + ' to sacrifice',
             how: 'The ' + cp.src.name + ' always deletes a random mod, so give it junk to delete first' +
-              (same ? ': a junk ' + SIDE[yc] + ', because the ' + SIDE[X2] + ' side ' + (A.sides[X2].open > 0 ? 'holds mods you want to keep' : 'is full') + '. The ' + cp.src.name + ' then takes its place' : '') +
-              '. Activate ' + omenEx(sx).n + ' and use a plain Exalted Orb. Junk is the result you want here.',
-            mats: [omenEx(sx), { k: 'exalt', n: 'Exalted Orb' }],
-            odds: { p: 1 - pHit, what: 'to land junk' },
-            note: aims2.length ? 'If it lands ' + list(aims2.map(tName)) + (same ? ' instead, keep it and tell the planner: it will find another way to fit the ' + cp.src.name + '.' : ', keep it and add another sacrifice.') : null,
-            warn: warn, outcomes: o2,
-            project: { type: 'add', mods: [junkMod] }
-          };
+              (same ? ': a junk ' + SIDE[yc] + ', because the ' + SIDE[X2] + ' side ' + (A.sides[X2].open > 0 ? 'holds mods you want to keep' : 'is full') + '. The ' + cp.src.name + ' then takes its place' : ''),
+            again: same ? 'instead, keep it and tell the planner: it will find another way to fit the ' + cp.src.name + '.' : 'keep it and add another sacrifice.' });
         }
         if (A.sides[yc].open < 1) {
           // crafted side full: the in-place craft must delete something on that side
           var Sy = A.sides[yc];
-          var newMod2 = { id: newId(), s: yc, mi: cp.src.mi, mark: 'auto', crafted: true };
+          var newMod2 = made();
           return {
             kind: 'craft', side: yc, title: 'Add ' + tName(cp.t) + ' with the ' + cp.src.name,
             how: craftIntro(cp) + 'The ' + SIDE[yc] + ' side is full and holds no junk, so the ' + cp.src.name + ' (with ' + omenCr(yc).n + ') will delete one of your ' + SIDE[yc] + 'es to make room.',
             mats: [omenCr(yc), { k: cp.src.name, n: cp.src.name }],
-            odds: { p: 0, what: 'to keep every ' + SIDE[yc] }, warn: warn,
+            odds: { p: 0, what: 'to keep every ' + SIDE[yc] }, warn: warn, of: of,
             note: 'You’ll re-slam whichever mod it deletes.',
             outcomes: Sy.removable.map(function (m) { return { label: 'It deleted ' + modLabel(m), o: { type: 'craft', remove: m.id, mods: [newMod2] } }; }),
             project: Sy.removable.length ? { type: 'craft', remove: Sy.removable[Sy.removable.length - 1].id, mods: [newMod2] } : null
@@ -743,6 +961,10 @@
         if ((need > S.open || lowBlock) && S.junkRem.length && !blocked) blocked = { s: s, need: need };
       });
       if (blocked) return removalStep(design, st, A, cat, blocked.s, warn);
+      // ... and junk that can't be removed: a Forgemark, a Bloodmark or an essence that missed
+      var locked = [0, 1].find(function (s) { return live(A.sides[s]).length > A.sides[s].open && A.sides[s].junk.some(function (m) { return m.fract; }); });
+      if (locked !== undefined) return lostStep(A, live(A.sides[locked]).slice().sort(byHardness(cat, A)), 'No room left on the ' + SIDE[locked] + ' side',
+        listAnd(live(A.sides[locked]).map(tName)) + (live(A.sides[locked]).length > 1 ? ' still need' : ' still needs') + ' a slot, and a Fractured ' + SIDE[locked] + ' you don’t want takes one. Fractured modifiers can’t be removed or changed.', null, warn);
 
       // 3) slams
       var slamSides = [0, 1].map(function (s) {
@@ -750,15 +972,20 @@
         var reserve = 0;
         if (dp && FAMS[dp.t.f].s === s) reserve += 1;
         if (cp) [cp].concat(cp.next).forEach(function (r) { if (r && FAMS[r.t.f].s === s && (r.via === 'alloy' || r.via === 'essLate')) reserve += 1; });
-        var aims = S.unfilled.filter(function (t) { return methods(cat, t).slam && !(cp && cp.t === t) && !(dp && dp.t === t); });
+        var needs = S.unfilled.map(function (t) { return methods(cat, t).rune; }).filter(function (r) { return r && !A.on[r]; });
+        var on = needs.length ? Object.assign({}, A.on) : A.on;
+        needs.forEach(function (r) { on[r] = true; });
+        var aims = S.unfilled.filter(function (t) { var m = methods(cat, t); return (m.slam || m.rune) && !(cp && cp.t === t) && !(dp && dp.t === t); });
         var slots = S.open - reserve;
-        var W = weights(cat, [s], 35, A.present, false);
-        return { s: s, aims: aims, slots: slots, p: hitShare(W, aims), W: W };
+        var W = weights(cat, [s], 35, A.present, on);
+        return { s: s, aims: aims, slots: slots, p: hitShare(W, aims), W: W, on: on, needs: needs };
       }).filter(function (x) { return x.aims.length && x.slots > 0; });
       if (slamSides.length) {
         slamSides.sort(function (a, b) { return a.p - b.p; });
         var Z = slamSides[0];
-        var Wp = weights(cat, [Z.s], 50, A.present, false);
+        // the next slam aims at a mod only a rune lets it roll: socket that rune first
+        if (Z.needs.length) return unlockStep(cat, Z.needs[0], Z.aims.filter(function (t) { return methods(cat, t).rune === Z.needs[0]; }));
+        var Wp = weights(cat, [Z.s], 50, A.present, Z.on);
         var pp = hitShare(Wp, Z.aims);
         var usePerfect = false;
         var best = Z.aims.slice().sort(byLikely(Z.W))[0];
@@ -789,11 +1016,31 @@
       if (sideWithJunk !== undefined) return removalStep(design, st, A, cat, sideWithJunk, warn);
       if (stuck.length) return craftCapStep(design, st, A, cat, stuck, warn);
       var left = A.sides[0].unfilled.concat(A.sides[1].unfilled);
+      var dMod = st.mods.find(function (m) { return m.desec; });
       return {
         kind: 'stop', title: 'No route left for ' + list(left.map(tName)),
-        how: 'The slots are taken by mods you want to keep, and the crafted and desecrated slots are used. Change a target, mark a mod as junk, or start a new base.',
+        how: dMod && left.every(function (t) { return methods(cat, t).desecOnly; })
+          ? 'An item holds one desecrated modifier, and this one has ' + modLabel(dMod) + '. ' + listAnd(left.map(tName)) + ' only ' + (left.length > 1 ? 'come' : 'comes') + ' from desecration too, so change a target, skip one, or start a new base.'
+          : 'The slots are taken by mods you want to keep, and the crafted and desecrated slots are used. Change a target, mark a mod as junk, or start a new base.',
         mats: [], warn: warn,
         outcomes: [{ label: 'Start a new base', o: { type: 'restart' } }].concat(left.map(function (t) { return { label: 'Skip ' + tName(t), o: { type: 'skip', f: t.f } }; }))
+      };
+    }
+
+    function junkStep(cat, A, sx, dp, warn, txt) {
+      var aims = A.sides[sx].unfilled.filter(function (t) { return rolls(cat, A, t) && !(dp && dp.t === t); });
+      var junkMod = { id: newId(), s: sx, mi: null, pseudo: 'any', mark: 'junk' };
+      var outs = aims.map(function (t) { return { label: 'Got ' + tName(t) + ' (keep it)', o: { type: 'add', mods: [targetMod(t)] } }; });
+      outs.unshift({ label: 'Got junk (good)', o: { type: 'add', mods: [junkMod] } });
+      outs.push({ label: 'Pick what landed', pick: { s: sx, mark: 'auto' } });
+      return {
+        kind: 'sacrifice', side: sx, title: txt.title,
+        how: txt.how + '. Activate ' + omenEx(sx).n + ' and use a plain Exalted Orb. Junk is the result you want here.',
+        mats: [omenEx(sx), { k: 'exalt', n: 'Exalted Orb' }],
+        odds: { p: 1 - hitShare(weights(cat, [sx], 0, A.present, A.on), aims), what: 'to land junk' },
+        note: aims.length ? 'If it lands ' + list(aims.map(tName)) + (/^instead/.test(txt.again) ? ' ' : ', ') + txt.again : null,
+        warn: warn, outcomes: outs,
+        project: { type: 'add', mods: [junkMod] }
       };
     }
 
@@ -834,16 +1081,17 @@
       var ds = FAMS[dp.t.f].s;
       var bone = boneFor(cat.cls);
       var lg = design.league || LEAGUE;
-      var F = cat.byFam.get(dp.t.f);
+      var F = cat.byFam.get(dp.t.f), dm0 = methods(cat, dp.t);
+      if (!dm0.slam && !dm0.lich.length) return otherStep(cat, A, dp, warn);
       var lm = F && F.lich.find(function (d) { return d.mi === dp.t.mi; });
       var lichName = lm ? lm.lich : null;
-      var lichOmen = lichName && /^(ring|amulet|belt|wand|staff|sceptre|bow|crossbow|spear|mace1|mace2|qstaff|talisman|quiver)$/.test(cat.cls)
+      var lichOmen = lichName && (isWeapon(cat.cls) || isJewel(cat.cls) || cat.cls === 'quiver')
         ? { k: lichName === 'Ulaman' ? 'o_sov' : lichName === 'Amanamu' ? 'o_liege' : 'o_black', n: 'Omen of the ' + (lichName === 'Ulaman' ? 'Sovereign' : lichName === 'Amanamu' ? 'Liege' : 'Blackblooded') } : null;
       var retry = (price('o_light', lg) || 7) + (price('annul', lg) || 0.5);
       function option(kind) {
         var boneName = kind + ' ' + bone;
         var floor = kind === 'Ancient' ? 40 : 0;
-        var W = lichOmen ? { total: 0, per: new Map() } : weights(cat, [ds], floor, A.present, true);
+        var W = lichOmen ? { total: 0, per: new Map() } : weights(cat, [ds], floor, A.present, null, { lich: true });
         if (lichOmen) {
           // a lich omen limits the reveal to that lich's mods
           var n = 0, per = new Map();
@@ -880,14 +1128,72 @@
       };
     }
 
+    /* An Otherworldly target: the one bone that can offer it. The game gives no odds for it, so they count every mod
+       the Well could offer equally, like the rest, and say so. */
+    function otherStep(cat, A, dp, warn) {
+      var ds = FAMS[dp.t.f].s, n = tName(dp.t);
+      var q = hitShare(weights(cat, [ds], 0, A.present, null, { lich: true, other: true }), [dp.t]);
+      var p3 = 1 - Math.pow(1 - q, 3), p6 = 1 - Math.pow(1 - q, 6);
+      var dm = { id: newId(), s: ds, mi: dp.t.mi, mark: 'auto', desec: true };
+      return {
+        kind: 'desec', side: ds, title: 'Look for ' + n + ' with an Altered Collarbone',
+        how: 'Activate ' + omenNec(ds).n + ' and Omen of Abyssal Echoes, then use an Altered Collarbone: it can offer Otherworldly modifiers, which nothing else adds to a finished item. At the Well of Souls, choose ' + n + ' if it’s offered. Echoes lets you reroll the three options once. Leave the lich omens out: they only offer their own mods.',
+        mats: [omenNec(ds), { k: 'Altered Collarbone', n: 'Altered Collarbone' }, { k: 'o_echo', n: 'Omen of Abyssal Echoes' }],
+        odds: { p: p6, what: 'to be offered ' + n + ' (' + oddsLabel(p3) + ' without the reroll), as a rough guess' },
+        note: 'The game only says the bone has “a chance” at Otherworldly modifiers. These odds count every mod equally, so they may be well off. If nothing fits, pick the least bad option: Omen of Light with an Orb of Annulment removes only the desecrated mod, so you can try again.',
+        warn: warn,
+        outcomes: [{ label: 'Picked ' + n, o: { type: 'add', mods: [dm] }, aim: true }, { label: 'Picked something else', pick: { s: ds, mark: 'auto', desec: true } }],
+        project: { type: 'add', mods: [dm] }
+      };
+    }
+
+    /* Forgemarks (1.0) by item type: [name, lowest mod level of what they turn into]. Crimson Iron and its like only work
+       up to item level 64. */
+    function forgemarks(cat) {
+      var l = cat.cls === 'quiver' || isWeapon(cat.cls) ? ['Crimson Iron', 'Sanguine Iron', 'Sovereign Iron']
+        : isArmour(cat.cls) || cat.cls === 'belt' ? ['Scarlet Hide', 'Incurable Hide', 'Undying Hide'] : ['Vermilion Gold', 'Auric Gold', 'Eternal Gold'];
+      return [{ n: l[0], floor: 0, max: 64 }, { n: l[1], floor: 35 }, { n: l[2], floor: 50 }].filter(function (x) { return !x.max || cat.ilvl <= x.max; });
+    }
+
+    /* Roughly what it costs to have this many of your mods again from a new base: the plan's own steps, each paid for
+       until it lands and starting over on every miss, so it errs on the dear side. Rolling the magic base counts here
+       (nothing else prices it). Infinity where a base has no price: one from the Genesis Tree or the Grasping Orchid. */
+    var REBUILT = {}, rebuilding = false;
+    function rebuildCost(design, skip, hits) {
+      if (rebuilding || hits < 1) return hits < 1 ? 0 : Infinity;
+      var key = [design.base, design.ilvl, design.runeforge ? 1 : 0, design.astrid ? 1 : 0, design.league || LEAGUE,
+        design.targets.map(function (l) { return l.map(function (x) { return x ? x.mi : ''; }).join(','); }).join('|'), Object.keys(skip || {}).sort().join(',')].join(';');
+      if (!REBUILT[key]) {
+        var list = [], cat = catalog(design.base, design.ilvl), s = { rarity: 'none', mods: [], done: {}, skip: clone(skip || {}) }, sum = 0;
+        rebuilding = true;
+        try {
+          for (var i = 0; i < 16; i++) {
+            var step = nextStep(design, s);
+            if (!step.project || step.key === 'tree' || special(design.base).ring || /^(done|stop|finish|remove|lost)$/.test(step.kind) || step.project.type === 'restart') break;
+            sum = (sum + matsCost(step.mats, design.league || LEAGUE).sum) / Math.max(step.odds ? step.odds.p : 1, 0.001);
+            s = apply(s, step.project);
+            // the last step that still leaves n mods on it counts (a rune socketed, junk added), so it can't come out too cheap
+            for (var n = analyze(cat, design, s).hits, j = Math.min(n - 1, list.length); j >= 0 && j < n; j++) list[j] = sum;
+          }
+        } finally { rebuilding = false; }
+        if (Object.keys(REBUILT).length > 40) REBUILT = {};
+        REBUILT[key] = list;
+      }
+      var c = REBUILT[key][hits - 1];
+      return c === undefined ? Infinity : c;
+    }
+
+    /* A target only desecration adds, on an item whose one desecrated mod is there to stay. */
+    function noDesec(cat, A, t) { return A.desecKept && methods(cat, t).desecOnly; }
+
     function removalStep(design, st, A, cat, s, warn) {
       var S0 = A.sides[s];
-      var S = Object.assign({}, S0, { unfilled: S0.unfilled.filter(function (t) { return !(A.craftedUsed && methods(cat, t).craftOnly); }) });
+      var S = Object.assign({}, S0, { unfilled: S0.unfilled.filter(function (t) { return !(A.craftedUsed && methods(cat, t).craftOnly) && !noDesec(cat, A, t); }) });
       var lg = design.league || LEAGUE;
       var options = [];
       function lvl(m) { return m.pseudo ? 999 : MODS[m.mi].l; }
       function isJunk(m) { return (m.status === 'junk' || m.status === 'low') && !m.fract; }
-      var aims = S.unfilled.filter(function (t) { return methods(cat, t).slam; });
+      var aims = S.unfilled.filter(function (t) { return rolls(cat, A, t); });
       var best = aims.slice().sort(function (a, b) { return (hardness(cat, A, b) - hardness(cat, A, a)) || (a.f - b.f); })[0];
       var dj = S.junkRem.find(function (m) { return m.desec; });
       if (dj) {
@@ -897,18 +1203,21 @@
       }
       if (S.junkRem.length) {
         var pa = S.junkRem.length / S.removable.length;
+        // mods only the Genesis Tree makes: losing one means looking for another item
+        var dear = S.removable.filter(function (m) { return m.status === 'hit' && m.mi !== null && methods(cat, { f: MODS[m.mi].f, mi: m.mi, lv: MODS[m.mi].l }).treeOnly; });
         options.push({ key: 'annul', label: omenAn(s).n + ' + Orb of Annulment', mats: [omenAn(s), { k: 'annul', n: 'Orb of Annulment' }], p: pa,
-          text: pa >= 0.995 ? 'Every ' + SIDE[s] + ' you could lose is junk, so this can only remove junk and frees the slot.' : 'Removes a random ' + SIDE[s] + ' and frees the slot: ' + oddsLabel(pa) + ' that it’s junk.',
+          text: pa >= 0.995 ? 'Every ' + SIDE[s] + ' you could lose is junk, so this can only remove junk and frees the slot.' : 'Removes a random ' + SIDE[s] + ' and frees the slot: ' + oddsLabel(pa) + ' that it’s junk.' +
+            (dear.length ? ' It could take ' + listAnd(dear.map(modLabel)) + ', which no currency puts back.' : ''), risk: dear.length ? 100 : 20,
           outcomes: S.removable.map(function (m) { return { label: 'Removed ' + modLabel(m), o: { type: 'remove', id: m.id }, bad: !isJunk(m) }; }).sort(function (a, b) { return a.bad - b.bad; }),
           project: { type: 'remove', id: S.junkRem[0].id } });
       }
-      var real = st.mods.filter(function (m) { return !m.pseudo; });
+      var real = st.mods.filter(function (m) { return !m.pseudo && !m.fract; });
       if (real.length) {
         var lowAll = real.slice().sort(function (a, b) { return lvl(a) - lvl(b); })[0];
         var lowSide = real.filter(function (m) { return m.s === s; }).sort(function (a, b) { return lvl(a) - lvl(b); })[0];
         var other = A.sides[1 - s];
         var addSides = other.open > 0 ? [0, 1] : [s];
-        var Wc = weights(cat, addSides, 0, A.present, false);
+        var Wc = weights(cat, addSides, 0, A.present, A.on);
         var pc = hitShare(Wc, aims);
         var where = addSides.length > 1 ? 'a random mod (prefix or suffix)' : 'a random ' + SIDE[s];
         var proj = function (id) { return best ? { type: 'craft', remove: id, mods: [targetMod(best)] } : { type: 'remove', id: id }; };
@@ -923,6 +1232,24 @@
             outcomes: makeOutcomesAdd(s, aims, S.unfilled, lowSide.id), project: proj(lowSide.id) });
         }
       }
+      /* A Forgemark in place of each junk mod here, then one reforge: the player picks what goes, but what lands is
+         Fractured, so an item gets one go at it. */
+      if (!A.fract && S.junkRem.length && aims.length) {
+        var marks = S.junkRem.slice(), fms = forgemarks(cat), fm = fms[fms.length > 2 ? 0 : fms.length - 2], hi = fms[fms.length - 1];
+        var hitAny = function (floor) { return 1 - Math.pow(1 - hitShare(weights(cat, [s], floor, A.present, A.on), aims), marks.length); };
+        var pf = hitAny(fm.floor), ph = hitAny(hi.floor), one = marks.length === 1;
+        var ids = marks.map(function (m) { return m.id; });
+        var dud = function () { return { id: newId(), s: s, mi: null, pseudo: 'junk', mark: 'junk', fract: true }; };
+        var hit = function (t) { return [Object.assign(targetMod(t), { fract: true })].concat(marks.slice(1).map(dud)); };
+        var fo = aims.map(function (t) { return { label: 'Got ' + tName(t), o: { type: 'reforge', remove: ids, mods: hit(t) }, aim: true }; });
+        if (one) fo.push({ label: 'Something else', pick: { s: s, mark: 'auto', remove: ids[0], fract: true } });
+        else fo.push({ label: 'None of them hit', o: { type: 'reforge', remove: ids, mods: marks.map(dud) } }, { label: 'More than one hit', edit: true });
+        options.push({ key: 'forge', once: true, swap: true, label: 'Forgemark it (' + fm.n + ')', mats: [{ k: fm.n, n: fm.n, q: marks.length }], p: 1, pAdd: pf, floor: fm.floor, marks: marks.length,
+          text: 'Use ' + (one ? an(fm.n) + ' on the junk' : marks.length + ' ' + fm.n + ', one on each junk ' + SIDE[s]) + ' (you choose, so nothing else is at risk), then reforge the item at Varric’s Reforging Bench. ' +
+            (one ? 'It turns' : 'Each turns') + ' into a random ' + SIDE[s] + (fm.floor ? ' of mod level ' + fm.floor + ' or higher' : '') + ': ' + oddsLabel(pf) + ' that you get a target' +
+            (hi !== fm && ph > pf * 1.1 ? ' (' + oddsLabel(ph) + ' with ' + hi.n + ')' : '') + '. What lands is Fractured, so it stays for good and the item can’t be marked again. Mark junk on the other side too before you reforge.',
+          outcomes: fo, project: { type: 'reforge', remove: ids, mods: hit(best) } });
+      }
       /* Skipping: the hardest target first (the one the advice settles on), then each other one, so the player picks
          which to give up. */
       S.unfilled.slice().sort(byHardness(cat, A)).forEach(function (t, i) {
@@ -933,20 +1260,25 @@
       options.push({ key: 'restart', label: 'Start a new base', mats: [], p: 1, text: 'Throws this item away. Often the cheapest fix while only one or two of your mods are on it.',
         outcomes: [{ label: 'Start a new base', o: { type: 'restart' } }], project: { type: 'restart' } });
       /* Rough average spend to make progress: certain fixes cost their price; a random removal pays again on misses
-         plus about 20 div to re-add a good mod it takes; a Chaos reroll pays until it lands a target. */
+         plus about 20 div to re-add a good mod it takes (100 for one only the Genesis Tree makes); a Chaos reroll pays
+         until it lands a target. */
       options.forEach(function (op) {
         op.cost = matsCost(op.mats, lg).sum;
         if (!op.mats.length) op.exp = 0;
         else if (op.swap) op.exp = op.cost / Math.max(op.pAdd, 0.001);
-        else op.exp = op.cost / Math.max(op.p, 0.01) + (1 - op.p) / Math.max(op.p, 0.01) * 20;
+        else op.exp = op.cost / Math.max(op.p, 0.01) + (1 - op.p) / Math.max(op.p, 0.01) * (op.risk || 20);
       });
       function find(k) { return options.find(function (op) { return op.key === k; }); }
-      var paid = options.filter(function (op) { return op.mats.length; }).sort(function (a, b) { return a.exp - b.exp; });
+      var paid = options.filter(function (op) { return op.mats.length && !op.once; }).sort(function (a, b) { return a.exp - b.exp; });
       var best0 = paid[0];
       var rec, why;
-      /* One mod on the item: a new base is cheaper than any removal. Two or more: fix it unless every fix is very dear. */
-      if (best0 && (A.hits >= 2 || best0.exp <= 2) && best0.exp <= 50) { rec = best0; why = 'fix'; }
+      /* One mod on the item: a new base is cheaper than any removal. Two or more: fix it, unless having those mods again
+         costs a good deal less (mods that came with the base and an essence), or every fix is very dear. */
+      var again = A.hits >= 2 ? rebuildCost(design, st.skip, A.hits) : Infinity;
+      if (best0 && A.hits >= 2 && best0.exp >= 10 && again <= 25 && again <= 0.6 * best0.exp) { rec = find('restart'); why = 'again'; }
+      else if (best0 && (A.hits >= 2 || best0.exp <= 2) && best0.exp <= 50) { rec = best0; why = 'fix'; }
       else if (A.hits <= 1) { rec = find('restart'); why = 'restart'; }
+      else if (find('forge') && find('forge').cost <= 2) { rec = find('forge'); why = 'forge'; }   // before giving up on one, a cheap last try
       else { rec = find('settle') || find('restart'); why = 'settle'; }
       options.sort(function (a, b) {
         if (a === rec) return -1;
@@ -963,18 +1295,26 @@
         mats: rec.mats, odds: rec.mats.length ? { p: rec.swap ? rec.pAdd : rec.p, what: rec.swap ? 'to reroll it into a target' : 'to remove junk' } : null,
         options: options, recommended: rec.key, warn: warn,
         note: why === 'restart' ? 'With ' + (A.hits ? 'only one' : 'none') + ' of your mods on the item, a new base costs less than any fix here. Every option is still open.'
+          : why === 'again' ? 'A new base gets back to ' + A.hits + ' of your mods for ' + aboutDiv(again) + ' (rolling it included), and the cheapest fix here averages ' + aboutDiv(best0.exp) + '. Every option is still open.'
           : why === 'settle' ? 'Every fix here is dear, so skipping one target is the practical call. The other options are still listed.'
+          : why === 'forge' ? 'Every other fix here is dear. A Forgemark is a long shot at a target, but it costs little, and whatever lands usually beats junk. If it misses, skip that target.'
           : 'Starting over would mean rolling the ' + A.hits + ' mods you have again, with the same chance of junk, so fixing it is usually the better bet.',
         outcomes: rec.outcomes, project: rec.project
       };
     }
 
+    /* The versions the Verisium Anvil offers for the few bases with more than one, by what sets them apart. */
+    function anvilVersions(b) {
+      return (b.rfo || []).map(function (v) {
+        var t = v.PhysicalMax ? [v.PhysicalMin + '–' + v.PhysicalMax + ' Physical', v.AttackRateBase + ' attacks a second', v.CritChanceBase + '% crit']
+          : [['Armour', 'Armour'], ['Evasion', 'Evasion'], ['EnergyShield', 'Energy Shield'], ['Ward', 'Runic Ward']].filter(function (x) { return v[x[0]]; }).map(function (x) { return v[x[0]] + ' ' + x[1]; });
+        return t.concat(v.im || []).join(', ');
+      });
+    }
     function finishStep(design, st, A, cat) {
       var done = st.done || {};
       var cls = cat.cls;
-      var armour = /^(helmet|body|gloves|boots|shield|buckler|focus)$/.test(cls);
-      var martial = /^(bow|crossbow|spear|mace1|mace2|qstaff|talisman)$/.test(cls);
-      var caster = /^(wand|staff|sceptre)$/.test(cls);
+      var armour = isArmour(cls), martial = isMartial(cls), caster = isCaster(cls);
       if (!done.quality && (armour || martial || caster)) {
         var q = armour ? { k: 'scrap', n: 'Armourer’s Scrap' } : martial ? { k: 'whetstone', n: 'Blacksmith’s Whetstone' } : { k: 'etcher', n: 'Arcanist’s Etcher' };
         return { kind: 'finish', key: 'quality', title: 'Raise quality to 20%', how: 'Use ' + q.n + ' (Greater ones add more per use) until it reaches 20%.' + (armour ? ' On armour, quality also raises Runic Ward.' : ''),
@@ -989,9 +1329,10 @@
           : 'It changes the weapon’s base damage, so compare the preview with what you have.';
         // Grasping Mail takes Exceptional Verisium, and the Anvil offers four versions of it
         var grasp = rollsRing(cat.base);
-        var vq = cat.base.n === 'Blacksteel Gauntlets' ? 355 : null;
+        var vq = cat.base.n === 'Blacksteel Gauntlets' ? 355 : null, vers = grasp ? [] : anvilVersions(cat.base);
         return { kind: 'finish', key: 'runeforge', title: 'Runeforge it', how: 'At the Verisium Anvil, turn it into Runeforged ' + cat.base.n + '. Check the preview first. ' + rfText +
-            (grasp ? ' The Anvil offers four versions (Str/Dex, Dex/Int, Str/Int and Str/Dex/Int, which has the most Runic Ward).' : '') + ' Your mods stay.',
+            (grasp ? ' The Anvil offers four versions (Str/Dex, Dex/Int, Str/Int and Str/Dex/Int, which has the most Runic Ward).' : '') +
+            (vers.length ? ' The Anvil offers ' + vers.length + ' versions: ' + vers.join('; or ') + '.' : '') + ' Your mods stay.',
           mats: grasp ? [{ k: 'xverisium', n: 'Exceptional Verisium', q: 5 }] : [{ k: 'verisium', n: 'Verisium', q: vq || 100, approx: !vq }],
           note: vq || grasp ? null : 'The Anvil shows how much Verisium this base needs. Blacksteel Gauntlets take 355; the price shown is per 100.',
           outcomes: [{ label: 'Done', o: { type: 'finish', key: 'runeforge' } }, { label: 'Skip', o: { type: 'finish', key: 'runeforge' } }], project: { type: 'finish', key: 'runeforge' } };
@@ -1000,8 +1341,9 @@
         return { kind: 'finish', key: 'divine', title: 'Divine low rolls (optional)', how: 'A Divine Orb rerolls every value within its tier. Only worth it if several rolls are near the bottom of their range. Omen of Sanctification turns it into a one-time 78–122% gamble that locks the item.',
           mats: [{ k: 'divine', n: 'Divine Orb', opt: true }], outcomes: [{ label: 'Done', o: { type: 'finish', key: 'divine' } }, { label: 'Skip', o: { type: 'finish', key: 'divine' } }], project: { type: 'finish', key: 'divine' } };
       }
-      if (!done.sockets && socketable(cat.base)) {
-        return { kind: 'finish', key: 'sockets', title: 'Sockets and runes', how: (done.astrid ? 'Astrid’s Creativity already fills one socket, so leave that one alone. ' : '') + 'Add sockets with Artificer’s Orbs and fill them with runes or soul cores. Socketing is permanent; a new rune destroys the old one.',
+      var inIt = Object.keys(runesOn(st, cat)).map(function (r) { return r.replace(/'/g, '’'); }).concat(done.astrid ? ['Astrid’s Creativity'] : []);
+      if (!done.sockets && socketable(cat.base) && inIt.length < normalSockets(cat.base)) {
+        return { kind: 'finish', key: 'sockets', title: 'Sockets and runes', how: (inIt.length ? listAnd(inIt) + (inIt.length > 1 ? ' already fill ' + inIt.length + ' sockets, so leave those alone. ' : ' already fills one socket, so leave that one alone. ') : '') + 'Add sockets with Artificer’s Orbs and fill them with runes or soul cores. Socketing is permanent; a new rune destroys the old one.',
           mats: [{ k: 'artificer', n: 'Artificer’s Orb', opt: true }], outcomes: [{ label: 'Done', o: { type: 'finish', key: 'sockets' } }, { label: 'Skip', o: { type: 'finish', key: 'sockets' } }], project: { type: 'finish', key: 'sockets' } };
       }
       return { kind: 'done', title: 'Finished', how: 'Every target is on the item. A Vaal Orb is the only thing left, and it can brick the item, so only use one on a copy you can afford to lose.', mats: [], outcomes: [] };
@@ -1013,7 +1355,7 @@
       var n = clone(st);
       n.done = n.done || {};
       switch (o.type) {
-        case 'setBase': n.rarity = 'magic'; n.mods = clone(o.mods); n.done = {}; break;
+        case 'setBase': n.rarity = o.rarity || 'magic'; n.mods = clone(o.mods); n.done = {}; break;
         case 'add': n.mods = n.mods.concat(clone(o.mods)); break;
         case 'rare': n.rarity = 'rare'; n.mods = n.mods.concat(clone(o.mods || [])); break;
         case 'remove':
@@ -1021,6 +1363,9 @@
           break;
         case 'craft':
           n.mods = n.mods.filter(function (m) { return m.id !== o.remove; }).concat(clone(o.mods));
+          break;
+        case 'reforge':   // every mark at once
+          n.mods = n.mods.filter(function (m) { return o.remove.indexOf(m.id) < 0; }).concat(clone(o.mods));
           break;
         case 'restart': n.rarity = 'none'; n.mods = []; n.done = {}; n.corrupted = false; n.skip = {}; break;
         case 'skip': n.skip = n.skip || {}; n.skip[o.f] = true; break;
@@ -1065,13 +1410,35 @@
 
     function slamOddsFor(design, t) {
       var cat = catalog(design.base, design.ilvl);
-      var W = weights(cat, [FAMS[t.f].s], 35, new Set(), false);
-      var Wp = weights(cat, [FAMS[t.f].s], 50, new Set(), false);
-      return { greater: hitShare(W, [t]), perfect: hitShare(Wp, [t]), m: methods(cat, t) };
+      var m = methods(cat, t), on = {};
+      if (m.rune) on[m.rune] = true;
+      var W = weights(cat, [FAMS[t.f].s], 35, new Set(), on);
+      var Wp = weights(cat, [FAMS[t.f].s], 50, new Set(), on);
+      return { greater: hitShare(W, [t]), perfect: hitShare(Wp, [t]), m: m };
+    }
+    /* Odds of a Bloodforged target and of an Otherworldly one on an empty item, for the route list. */
+    function specialOdds(design, t) {
+      var cat = catalog(design.base, design.ilvl), A = { sides: [{ unfilled: [] }, { unfilled: [] }], present: new Set() }, m = methods(cat, t), s = FAMS[t.f].s;
+      A.sides[s].unfilled = [t];
+      if (m.bloodOnly) return bloodPlan(cat, A);
+      if (m.other.length) { var q = hitShare(weights(cat, [s], 0, A.present, null, { lich: true, other: true }), [t]); return { p: 1 - Math.pow(1 - q, 6) }; }
+      return null;
+    }
+
+    /* What a design can't have all at once: { desec, craft, blood: targets past what an item holds, sockets: {need, have, runes} | null }. */
+    function limits(design) {
+      var cat = catalog(design.base, design.ilvl), T = targetsOf(design, null), all = T[0].concat(T[1]);
+      var by = function (k) { return all.filter(function (t) { return methods(cat, t)[k]; }); };
+      var runes = [];
+      all.forEach(function (t) { var r = methods(cat, t).rune; if (r && runes.indexOf(r) < 0) runes.push(r); });
+      var craft = by('craftOnly'), cap = design.astrid && socketable(cat.base) ? 2 : 1;
+      var need = runes.length + (design.astrid && craft.length > 1 ? 1 : 0), have = normalSockets(cat.base);
+      return { desec: by('desecOnly'), craft: craft, craftCap: cap, blood: by('bloodOnly'), tree: by('treeOnly'), runes: runes,
+        sockets: runes.length && need > have ? { need: need, have: have } : null };
     }
 
     /* ---------- finding a base: by name, slot, defence type or implicit ---------- */
-    var SLOT_ALIAS = { body: 'chest', mace1: '1h', mace2: '2h', staff: 'staves', qstaff: 'quarterstaves', sceptre: 'scepter', focus: 'foci' };
+    var SLOT_ALIAS = { body: 'chest', mace1: '1h', mace2: '2h', sword1: '1h', sword2: '2h', staff: 'staves', qstaff: 'quarterstaves', sceptre: 'scepter', focus: 'foci' };
     function norm(s) { return String(s || '').toLowerCase().replace(/['’]/g, '').replace(/[^a-z0-9]+/g, ' ').trim(); }
     function atWordStart(hay, w) {
       for (var i = hay.indexOf(w); i > -1; i = hay.indexOf(w, i + 1)) if (i === 0 || hay.charAt(i - 1) === ' ') return true;
@@ -1108,7 +1475,7 @@
           if (atWordStart(x.n, w)) { on.push('n'); continue; }
           if (atWordStart(x.k, w)) { score += 1; on.push('k'); continue; }
           if (atWordStart(x.t, w)) { score += 1; on.push('t'); continue; }
-          if (x.n.indexOf(w) > -1) { score += 2; on.push('m'); continue; }
+          if (w.length > 2 && x.n.indexOf(w) > -1) { score += 2; on.push('m'); continue; }   // "es" isn't Destroyer
           var j = x.imn.findIndex(function (l) { return atWordStart(l, w); });
           if (j < 0) return;
           score += 3; on.push('i');
@@ -1151,16 +1518,73 @@
     function rangeText(line) {   // "+147(120-149) to maximum Life" -> "+(120-149) to maximum Life"
       return line.replace(/[−–]/g, '-').replace(/(-?\d+(?:\.\d+)?)\((-?\d+(?:\.\d+)?)-(-?\d+(?:\.\d+)?)\)/g, '($2-$3)').trim();
     }
-    function tmplText(line) {
-      return line.replace(/\(-?\d+(?:\.\d+)?--?\d+(?:\.\d+)?\)|-?\d+(?:\.\d+)?/g, '#').replace(/\s+/g, ' ').trim().toLowerCase();
+    function tmplCase(line) {
+      return line.replace(/\(-?\d+(?:\.\d+)?--?\d+(?:\.\d+)?\)|-?\d+(?:\.\d+)?/g, '#').replace(/\s+/g, ' ').trim();
     }
-    function itemBase(line) {
+    function tmplText(line) { return tmplCase(line).toLowerCase(); }
+    /* The game's base names -> the app's. Three Two-Stone Rings share one name in the game, for instance: the app adds
+       what tells them apart, so a pasted item picks by its implicit, then by the level its item level allows. Names from
+       before patch 1.0 work too. */
+    var GAME = null;
+    function gameNames() {
+      if (GAME) return GAME;
+      GAME = Object.create(null);
+      Object.keys(ALIAS).forEach(function (n) { GAME[n] = [ALIAS[n]]; });
+      DATA.bases.forEach(function (b) { if (!b.g) GAME[b.n] = []; });
+      DATA.bases.forEach(function (b) { var g = b.g || b.n; if (b.g && ALIAS[g]) GAME[g] = []; });
+      DATA.bases.forEach(function (b) { var g = b.g || b.n; (GAME[g] = GAME[g] || []).push(b.n); });
+      return GAME;
+    }
+    function whichBase(names, lines, ilvl) {
+      if (names.length < 2) return names[0];
+      var has = new Set(lines.map(function (l) { return tmplText(rangeText(l.replace(ITEM_TAGS, ''))); }));
+      return names.map(function (n) {
+        var b = BASE[n], im = String(b.im || '').split('\n').filter(Boolean);
+        var hit = im.filter(function (l) { return has.has(tmplText(l)); }).length;
+        return { n: n, miss: im.length - hit, hit: hit, low: ilvl !== null && b.lv > ilvl ? 1 : 0, lv: b.lv };
+      }).sort(function (a, b) { return a.miss - b.miss || b.hit - a.hit || a.low - b.low || b.lv - a.lv; })[0].n;
+    }
+    function itemBase(line, lines, ilvl) {
+      var names = gameNames();
       var n = line.replace(/^(Superior|Runeforged|Runemastered)\s+/, '');
-      if (BASE[n]) return { base: n, runeforged: /^Runeforged|^Runemastered/.test(line) };
+      if (names[n]) return { base: whichBase(names[n], lines, ilvl), runeforged: /^Runeforged|^Runemastered/.test(line) };
       // a magic item's name holds its base: the longest base name inside it
       var best = null;
-      Object.keys(BASE).forEach(function (b) { if (line.indexOf(b) > -1 && (!best || b.length > best.length)) best = b; });
-      return best ? { base: best, runeforged: /\bRuneforged\b|\bRunemastered\b/.test(line) } : null;
+      Object.keys(names).forEach(function (b) { if (line.indexOf(b) > -1 && (!best || b.length > best.length)) best = b; });
+      return best ? { base: whichBase(names[best], lines, ilvl), runeforged: /\bRuneforged\b|\bRunemastered\b/.test(line) } : null;
+    }
+    /* Family by mod text, per side: every tier's own wording counts ("fire an additional" and "fire 2 additional"). */
+    /* A mod an older save holds that patch 1.0 took out (DATA.gone: id -> [side, text]), as it is on this base now: the
+       same line, or "more" where it was "increased" (caster weapons), on either side (+levels of spell skills moved to
+       the prefixes). The tier nearest in value; "more" values don't compare, so there it's the second best. */
+    function successor(cat, id) {
+      var g = (DATA.gone || {})[id];
+      if (!g || !cat) return null;
+      var by = byText(cat), k = tmplText(g[1]), more = k.replace(/% increased/g, '% more');
+      var F = by[g[0]].get(k) || by[1 - g[0]].get(k), same = !!F;
+      if (!F) F = by[g[0]].get(more) || by[1 - g[0]].get(more);
+      if (!F) return null;
+      var opts = tierOptions(cat, F.f).filter(function (o) { return o.kind === 'roll'; });
+      if (!opts.length) opts = tierOptions(cat, F.f);
+      if (!opts.length) return null;
+      var old = strengthOf(g[1]);
+      var o = same ? opts.slice().sort(function (a, b) { return Math.abs(strength(a.mi) - old) - Math.abs(strength(b.mi) - old); })[0] : opts[Math.min(1, opts.length - 1)];
+      return { mi: o.mi, s: F.s };
+    }
+    /* Its name, for saying what a save lost. */
+    function goneName(id) {
+      var g = (DATA.gone || {})[id];
+      if (!g) return null;
+      var s = tmplCase(g[1]).split(' / ').map(cleanLine).join(' + ');
+      return s.charAt(0).toUpperCase() + s.slice(1);
+    }
+    function byText(cat) {
+      return [0, 1].map(function (s) {
+        var m = new Map();
+        cat.sides[s].forEach(function (F) { var k = F.t.toLowerCase(); if (!m.has(k)) m.set(k, F); });
+        cat.sides[s].forEach(function (F) { tierOptions(cat, F.f).forEach(function (o) { var k = tmplText(MODS[o.mi].x); if (!m.has(k)) m.set(k, F); }); });
+        return m;
+      });
     }
     function importItem(text) {
       var lines = String(text || '').replace(/\r/g, '').split('\n').map(function (l) { return l.replace(/\s+—\s+Unscalable Value\s*$/, '').trim(); });
@@ -1174,20 +1598,19 @@
         if ((m = /^Rarity:\s*(\w+)/i.exec(l))) out.rarity = { normal: 'none', magic: 'magic', rare: 'rare', unique: 'unique' }[m[1].toLowerCase()] || null;
         else if (!/^Item Class:/i.test(l)) names.push(l);
       });
-      for (var i = names.length - 1; i >= 0 && !out.base; i--) {
-        var hit = itemBase(names[i]);
-        if (hit) { out.base = hit.base; out.runeforged = hit.runeforged; if (i > 0) out.name = names[0]; }
-      }
       lines.forEach(function (l) {
         var m = /^Item Level:\s*(\d+)/i.exec(l);
         if (m) out.ilvl = Math.max(1, Math.min(100, parseInt(m[1], 10)));
         if (/^Unidentified$/i.test(l)) out.unidentified = true;
       });
+      for (var i = names.length - 1; i >= 0 && !out.base; i--) {
+        var hit = itemBase(names[i], lines, out.ilvl);
+        if (hit) { out.base = hit.base; out.runeforged = hit.runeforged; if (i > 0) out.name = names[0]; }
+      }
       if (!out.base) return out;
       out.cls = BASE[out.base].c;
       var cat = catalog(out.base, out.ilvl || 82);
-      var byT = [new Map(), new Map()];
-      [0, 1].forEach(function (s) { cat.sides[s].forEach(function (F) { var k = F.t.toLowerCase(); if (!byT[s].has(k)) byT[s].set(k, F); }); });
+      var byT = byText(cat);
       var used = new Set();
       function add(sides, vals, info) {
         var joined = vals.map(rangeText).join(' / '), key = tmplText(joined);
@@ -1199,8 +1622,8 @@
         var opts = tierOptions(cat, F.f), low = joined.toLowerCase();
         var o = opts.find(function (x) { return MODS[x.mi].x.toLowerCase() === low; });
         if (!o && info.crafted) o = opts.find(function (x) { return x.kind === 'alloy' || x.kind === 'essence'; });
-        if (!o && info.desec) o = opts.find(function (x) { return x.kind === 'lich'; });
-        var rolls = opts.filter(function (x) { return x.kind === 'roll'; });
+        if (!o && info.desec) o = opts.find(function (x) { return x.kind === 'lich' || x.kind === 'other'; });
+        var rolls = opts.filter(tierKind);
         if (!o && info.tier) o = rolls.find(function (x) { return x.label === 'T' + info.tier; });
         if (!o) {
           // Ctrl+C has no ranges: the tier whose range holds the first value
@@ -1211,7 +1634,8 @@
           });
         }
         o = o || opts[0];
-        out.mods.push({ s: F.s, mi: o.mi, kind: o.kind, crafted: !!info.crafted || o.kind === 'alloy' || o.kind === 'essence', desec: !!info.desec || o.kind === 'lich', fract: !!info.fract, text: vals.join(' / ') });
+        // an Otherworldly mod is desecrated from an Altered Collarbone, or crafted on what the Genesis Tree grew
+        out.mods.push({ s: F.s, mi: o.mi, kind: o.kind, crafted: !!info.crafted || o.kind === 'alloy' || o.kind === 'essence', desec: !!info.desec || o.kind === 'lich' || (o.kind === 'other' && !info.crafted), fract: !!info.fract || o.kind === 'blood', text: vals.join(' / ') });
       }
       // Ctrl+Alt+C: a header line, then the mod's value lines
       var cur = null;
@@ -1224,7 +1648,7 @@
               flush();
               var side = /\bPrefix\b/.test(l) ? [0] : /\bSuffix\b/.test(l) ? [1] : /\b(Implicit|Enchant\w*|Rune|Unique|Corrupted)\b/.test(l) ? null : [0, 1];
               var t = /\(Tier:\s*(\d+)\)/.exec(l);
-              cur = { sides: side, vals: [], crafted: /\bCrafted\b/.test(l), desec: /\bDesecrated\b/.test(l), fract: /\bFractured\b/.test(l), tier: t ? parseInt(t[1], 10) : null };
+              cur = { sides: side, vals: [], crafted: /\bCrafted\b/.test(l), desec: /\bDesecrated\b/.test(l), fract: /\b(Fractured|Bloodforged)\b/.test(l), tier: t ? parseInt(t[1], 10) : null };
               return;
             }
             if (cur) { if (!ITEM_TAGS.test(l)) cur.vals.push(l); else if (cur.sides) cur.vals.push(l.replace(ITEM_TAGS, '')); return; }
@@ -1260,16 +1684,21 @@
       if (first < 0) return out;
       var head = lines[first].replace(/[‘’]/g, "'").replace(/\s+/g, ' ');
       var pre = /^(?:(?:Superior|Runeforged|Runemastered)\s+)+/i.exec(head);
-      if (!BASE_LC) { BASE_LC = new Map(); Object.keys(BASE).forEach(function (b) { BASE_LC.set(b.toLowerCase(), b); }); }
+      if (!BASE_LC) {
+        BASE_LC = new Map();
+        var gn = gameNames();
+        Object.keys(gn).forEach(function (n) { BASE_LC.set(n.toLowerCase(), gn[n]); });
+        Object.keys(BASE).forEach(function (n) { if (!BASE_LC.has(n.toLowerCase())) BASE_LC.set(n.toLowerCase(), [n]); });
+      }
       var name = BASE_LC.get(head.slice(pre ? pre[0].length : 0).toLowerCase());
+      if (name) name = whichBase(name, lines.slice(first + 1), 82);
       if (!name) return out;
       out.base = name; out.runeforged = !!pre && /rune(forged|mastered)/i.test(pre[0]); out.cls = BASE[name].c;
       var cat = catalog(name, 82);
-      var byT = [new Map(), new Map()], single = new Set(), hybrids = [];
+      var byT = byText(cat), single = new Set(), hybrids = [];
       [0, 1].forEach(function (s) {
         cat.sides[s].forEach(function (F) {
           var k = F.t.toLowerCase();
-          if (!byT[s].has(k)) byT[s].set(k, F);
           if (k.indexOf(' / ') > -1) hybrids.push(F); else single.add(k);
         });
       });
@@ -1292,7 +1721,7 @@
       function famHolds(F, vs) { return tierOptions(cat, F.f).some(function (x) { return holds(x.mi, vs); }); }
       // the tier a line asks for, and whether its value is above or below what the tiers give
       function tierFor(F, vs) {
-        var opts = tierOptions(cat, F.f), rolls = opts.filter(function (x) { return x.kind === 'roll'; });
+        var opts = tierOptions(cat, F.f), rolls = opts.filter(tierKind);
         var pool = rolls.length ? rolls : opts;
         if (!vs.length) return { o: pool[0], off: null };
         var hold = pool.find(function (x) { return holds(x.mi, vs); });
@@ -1381,7 +1810,7 @@
         if (r.gone) return;
         if (!r.F) { out.skipped.push(r.t.slice(0, 200)); return; }
         var pick = tierFor(r.F, nums(r.t)), o = pick.o;
-        out.mods.push({ s: r.F.s, mi: o.mi, kind: o.kind, crafted: o.kind === 'alloy' || o.kind === 'essence', desec: o.kind === 'lich', fract: false, text: r.t.slice(0, 200), off: pick.off });
+        out.mods.push({ s: r.F.s, mi: o.mi, kind: o.kind, crafted: o.kind === 'alloy' || o.kind === 'essence', desec: o.kind === 'lich' || o.kind === 'other', fract: o.kind === 'blood', text: r.t.slice(0, 200), off: pick.off });
       });
       return out;
     }
@@ -1396,20 +1825,22 @@
          that target (progress, even when the step aimed at another one); anything else is junk on its side
        - an alloy or a Perfect/corrupted essence deletes each of the side's removable mods equally often
        - a desecration lands the target with the step's own odds (six reveals with Echoes), else desecrated junk
+       - a Bloodmark lands the target with the step's own odds, else junk that's Fractured; Forgemarks draw one mod each
+         from the pool of their mod level, Fractured too
        - a removal does the suggested option: Annulment removes each removable mod equally often, Omen of Light is
          certain, Whittling removes the lowest mod and its Chaos Orb draws from the pool, Skip skips, a new base restarts
        - a base that missed restarts; base, essence, rune and finish steps are certain
        Each visit pays the required (not optional) mats of the step or of its suggested option. Magic bases are counted,
        never priced. Restarts stay out of the solve: every value is a + r·X, with X the value of a fresh base. */
     var COST_MAXN = 400;   // states per chain; past it a chain is rebuilt, or (within one query) cut and flagged
-    var ROLL_FLOOR = { aug: 44, regal: 50, slam: 35, sacrifice: 0 };
+    var ROLL_FLOOR = { aug: 44, slam: 35, sacrifice: 0 };   // the regal step carries its own
     var FRESH = { rarity: 'none', mods: [], done: {}, skip: {} };
     var chains = new Map();
     function nowMs() { return typeof performance !== 'undefined' && performance.now ? performance.now() : Date.now(); }
     /* The cost functions price at design.league and plan with it too (byPrice reads LEAGUE). */
     function inLeague(design, fn) {
       var saved = LEAGUE;
-      LEAGUE = design.league === 'roa' ? 'roa' : 'fr';
+      LEAGUE = lgOf(design.league);
       try { return fn(); } finally { LEAGUE = saved; }
     }
     function mkey(m) {
@@ -1436,15 +1867,15 @@
       return c.rarity + '#' + c.mods.map(mkey).join(',') + '#' + Object.keys(c.skip).sort().join('.') + '#' + Object.keys(c.done).sort().join('.') + (c.corrupted ? '#x' : '');
     }
     function dsig(d) {
-      return JSON.stringify([d.base, d.ilvl, d.league === 'roa' ? 'roa' : 'fr', !!d.runeforge, !!d.astrid, d.targets.map(function (side) { return side.map(function (t) { return t ? t.mi : null; }); })]);
+      return JSON.stringify([d.base, d.ilvl, lgOf(d.league), !!d.runeforge, !!d.astrid, d.targets.map(function (side) { return side.map(function (t) { return t ? t.mi : null; }); })]);
     }
-    function junkOf(s, desec) { var m = { id: 'j', s: s, mi: null, pseudo: 'junk', mark: 'junk' }; if (desec) m.desec = true; return m; }
+    function junkOf(s, flag) { var m = { id: 'j', s: s, mi: null, pseudo: 'junk', mark: 'junk' }; if (flag) m[flag] = true; return m; }
     function suggestedOpt(step) { return step.options ? step.options.find(function (o) { return o.key === step.recommended; }) || step.options[0] : null; }
     function required(mats) { return (mats || []).filter(function (m) { return !m.opt; }); }
 
     /* One chain per design (and league), grown as states are asked for. */
     function buildChain(design) {
-      var lg = design.league === 'roa' ? 'roa' : 'fr';
+      var lg = lgOf(design.league);
       var cat = catalog(design.base, design.ilvl);
       var tfam = [];
       design.targets.forEach(function (side) { side.forEach(function (t) { if (t && tfam.indexOf(t.f) < 0) tfam.push(t.f); }); });
@@ -1460,9 +1891,9 @@
         return id;
       };
       C.priced = function (mats) { return matsCost(required(mats), lg); };
-      function rolled(st, f, s, l) {
+      function rolled(st, f, s, mi) {
         var t = (design.targets[s] || []).find(function (y) { return y && y.f === f && !(st.skip && st.skip[y.f]); });
-        return t && l >= t.lv ? { id: 'r', s: s, mi: t.mi, mark: 'auto' } : junkOf(s, false);
+        return t && meets(cat, mi, t) ? { id: 'r', s: s, mi: t.mi, mark: 'auto' } : junkOf(s);
       }
       function openSides(st) {
         var n = [0, 0];
@@ -1472,21 +1903,32 @@
       /* Every outcome of doing `step` (or its option `op`) from st, with its chance: [[p, state | 'restart']]. */
       C.outcomes = function (st, step, op) {
         var res = [];
-        function draw(from, sides, floor, type) {
+        function pool(from, sides, floor) {   // what can land there, alike results together: [[p, mod]]
           var present = new Set();
           from.mods.forEach(function (m) { if (m.mi !== null && m.mi !== undefined) present.add(MODS[m.mi].f); });
-          var W = weights(cat, sides, floor, present, false);
-          if (!W.total) return false;
-          var g = new Map();
+          var W = weights(cat, sides, floor, present, runesOn(from, cat));
+          var g = new Map(), l = [];
           W.per.forEach(function (tiers, f) {
             tiers.forEach(function (t) {
-              var m = rolled(from, f, FAMS[f].s, t.l), k = mkey(m);
+              var m = rolled(from, f, FAMS[f].s, t.mi), k = mkey(m);
               if (!g.has(k)) g.set(k, { m: m, n: 0 });
               g.get(k).n += 1;
             });
           });
-          g.forEach(function (v) { res.push([v.n / W.total, apply(from, { type: type, mods: [v.m] })]); });
-          return true;
+          g.forEach(function (v) { l.push([v.n / W.total, v.m]); });
+          return l;
+        }
+        function draw(from, sides, floor, type) {
+          var l = pool(from, sides, floor);
+          l.forEach(function (x) { res.push([x[0], apply(from, { type: type, mods: [x[1]] })]); });
+          return l.length > 0;
+        }
+        /* One reforge turns every marked mod into a Fractured one, drawn one after the other. */
+        function reforge(from, left, p) {
+          if (!left) { res.push([p, from]); return; }
+          var l = pool(from, [step.side], op.floor);
+          if (!l.length) l = [[1, junkOf(step.side)]];
+          l.forEach(function (x) { reforge(apply(from, { type: 'add', mods: [Object.assign({}, x[1], { fract: true })] }), left - 1, p * x[0]); });
         }
         function uniform(list) { list.forEach(function (o) { res.push([1 / list.length, apply(st, o)]); }); }
         if (op) {
@@ -1499,21 +1941,34 @@
             if (!draw(after, open.indexOf(1 - step.side) > -1 ? open : [step.side], 0, 'add')) res.push([1, after]);
             return res;
           }
+          if (op.key === 'forge') { reforge(apply(st, { type: 'reforge', remove: op.project.remove, mods: [] }), op.marks, 1); return res; }
           return [[1, apply(st, op.project)]];   // Omen of Light, Skip
         }
         switch (step.kind) {
           case 'fixMagic': return [[1, 'restart']];
           case 'aug': if (step.odds && draw(st, [step.side], ROLL_FLOOR.aug, 'add')) return res; break;
           case 'slam': case 'sacrifice': if (draw(st, [step.side], ROLL_FLOOR[step.kind], 'add')) return res; break;
-          case 'regal': if (draw(st, openSides(Object.assign({}, st, { rarity: 'rare' })), ROLL_FLOOR.regal, 'rare')) return res; break;
+          case 'regal': if (draw(st, openSides(Object.assign({}, st, { rarity: 'rare' })), step.floor, 'rare')) return res; break;
           case 'craft':
             var list = (step.outcomes || []).filter(function (o) { return o.o && o.o.type === 'craft'; }).map(function (o) { return o.o; });
+            if (list.length && step.of > 1) {   // an essence that adds one of several at random: a miss is a crafted mod you don't want
+              list.forEach(function (o) {
+                res.push([1 / (list.length * step.of), apply(st, o)]);
+                res.push([(1 - 1 / step.of) / list.length, apply(st, { type: 'craft', remove: o.remove, mods: [junkOf(o.mods[0].s, 'crafted')] })]);
+              });
+              return res;
+            }
             if (list.length) { uniform(list); return res; }
             break;
           case 'desec':
             var p = step.odds ? step.odds.p : 1;
             if (p > 0) res.push([p, apply(st, step.project)]);
-            if (p < 1) res.push([1 - p, apply(st, { type: 'add', mods: [junkOf(step.side, true)] })]);
+            if (p < 1) res.push([1 - p, apply(st, { type: 'add', mods: [junkOf(step.side, 'desec')] })]);
+            return res;
+          case 'blood':
+            var pb = step.odds.p;
+            if (pb > 0) res.push([pb, apply(st, step.project)]);
+            if (pb < 1) res.push([1 - pb, apply(st, { type: 'craft', remove: step.project.remove, mods: [junkOf(step.side, 'fract')] })]);
             return res;
           default: break;
         }
@@ -1632,7 +2087,7 @@
       var f0 = C.index.get(skey(canon(FRESH)));
       var r0 = S.V[1][f0];
       // 200+ magic bases per finish, or a fresh base can end in a loop: "very high", and no fresh value
-      var capped = !(r0 < 0.995) || S.V[5][f0] > 1e-9;
+      var capped = !(r0 < 0.9995) || S.V[5][f0] > 1e-9;
       var fresh = capped ? null : S.V.map(function (v) { return v[f0] / (1 - r0); });
       return {
         capped: capped, fresh: fresh, r: function (id) { return S.V[1][id]; },
@@ -1661,7 +2116,7 @@
 
     /* If every roll lands: the steps' required mats priced once (the suggested option's on a removal). */
     function planCost(design, steps) {
-      var lg = design.league === 'roa' ? 'roa' : 'fr';
+      var lg = lgOf(design.league);
       var div = 0, known = true, base = false, stopsAt = null;
       steps.forEach(function (x, i) {
         if (stopsAt !== null) return;
@@ -1725,15 +2180,16 @@
     }
     /* What the planner does after a typical miss on a slam, augment or desecration: junk where the roll was. */
     function missOf(design, st, step) {
-      if (['slam', 'aug', 'desec'].indexOf(step.kind) < 0 || step.side === undefined) return { type: 'route' };
-      var nx = nextStep(design, apply(st, { type: 'add', mods: [junkOf(step.side, step.kind === 'desec')] }));
+      if (['slam', 'aug', 'desec', 'blood'].indexOf(step.kind) < 0 || step.side === undefined) return { type: 'route' };
+      var nx = nextStep(design, apply(st, step.kind === 'blood' ? { type: 'craft', remove: step.project.remove, mods: [junkOf(step.side, 'fract')] }
+        : { type: 'add', mods: [junkOf(step.side, step.kind === 'desec' ? 'desec' : null)] }));
       if (nx.kind === 'fixMagic') return { type: 'restart' };
-      if (nx.kind !== 'remove') return { type: 'route' };
+      if (!nx.options) return { type: 'route' };
       var op = suggestedOpt(nx);
       if (op.key === 'restart') return { type: 'restart' };
       if (op.skip) return { type: 'skip', what: op.label.replace(/^Skip /, '') };
       var need = required(op.mats);
-      return { type: 'fix', key: op.key, label: op.label, mats: need, each: matsCost(need, design.league === 'roa' ? 'roa' : 'fr').sum };
+      return { type: 'fix', key: op.key, label: op.label, mats: need, each: matsCost(need, lgOf(design.league)).sum };
     }
     /* The choices a step offers that are worth pricing side by side, or null. */
     function choicesOf(step) {
@@ -1824,7 +2280,7 @@
     function shoppingList(design, st, steps) {
       return inLeague(design, function () {
         steps = steps || plan(design, st);
-        var lg = design.league === 'roa' ? 'roa' : 'fr';
+        var lg = lgOf(design.league);
         var rows = [], byK = {}, optional = [], optK = {}, misses = [];
         var s = st, base = null;
         steps.forEach(function (x, i) {
@@ -1832,7 +2288,7 @@
           if (!x.project && !x.options) return;   // done, or a step that waits for your call: its items belong to a choice
           var op = suggestedOpt(x);
           var mats = (op ? op.mats : x.mats) || [];
-          var retried = ['slam', 'aug', 'desec'].indexOf(x.kind) > -1 && x.odds && x.odds.p < 0.995;
+          var retried = ['slam', 'aug', 'desec', 'blood'].indexOf(x.kind) > -1 && x.odds && x.odds.p < 0.995;
           mats.forEach(function (m) {
             if (m.opt) { if (!optK[m.k]) { optK[m.k] = 1; optional.push({ k: m.k, n: m.n, each: price(m.k, lg) }); } return; }
             var r = byK[m.k];
@@ -1895,7 +2351,8 @@
 
     return {
       MODS: MODS, FAMS: FAMS, CLASS: CLASS, BASE: BASE,
-      catalog: catalog, tierOptions: tierOptions, methods: methods, famName: famName, modText: modText,
+      catalog: catalog, tierOptions: tierOptions, methods: methods, meets: meets, famName: famName, modText: modText, baseName: baseName, limits: limits, specialOdds: specialOdds,
+      successor: successor, goneName: goneName, anvilVersions: anvilVersions,
       analyze: analyze, plan: plan, apply: apply, nextStep: nextStep, summary: summary, slamOddsFor: slamOddsFor,
       oddsLabel: oddsLabel, price: price, matsCost: matsCost, labelTier: labelTier, newId: newId, SIDE: SIDE, SIDE_CAP: SIDE_CAP, findBases: findBases, socketable: socketable, suggest: suggest, special: special, buyName: buyName, importItem: importItem, buildItem: buildItem, specialTargets: specialTargets,
       planCost: planCost, costPlan: costPlan, choicesOf: choicesOf, choiceCosts: choiceCosts, shoppingList: shoppingList,

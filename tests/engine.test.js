@@ -30,10 +30,10 @@ function glovesDesign() {
   return {
     cat,
     design: {
-      cls: 'gloves', base: GLOVES, ilvl: 82, runeforge: true, league: 'fr',
+      cls: 'gloves', base: GLOVES, ilvl: 82, runeforge: true, league: 'sc',
       targets: [
         [tgt(cat, 0, '+# to maximum Life', 'T1'), tgt(cat, 0, '+# to maximum Mana', 'T2'), tgt(cat, 0, '#% increased Runic Ward', 'Alloy')],
-        [tgt(cat, 1, '+#% to Lightning Resistance', 'T2'), tgt(cat, 1, '+#% to Cold Resistance', 'T2'), tgt(cat, 1, '#% increased Critical Damage Bonus', 'T2')]
+        [tgt(cat, 1, '+#% to Lightning Resistance', 'T2'), tgt(cat, 1, '+#% to Cold Resistance', 'T2'), tgt(cat, 1, '#% increased Critical Hit Chance', 'T2')]
       ]
     }
   };
@@ -108,8 +108,8 @@ test('essences: the cheapest one that reaches the tier is chosen', () => {
   const t = tgt(cat, 0, '+# to maximum Life', 'T3');
   const m = E.methods(cat, t);
   assert.ok(m.essEarly.length >= 1);
-  const prices = m.essEarly.map((e) => E.price(e.name, 'fr')).filter((v) => v !== null);
-  assert.equal(E.price(m.essEarly[0].name, 'fr'), Math.min(...prices));
+  const prices = m.essEarly.map((e) => E.price(e.name, 'sc')).filter((v) => v !== null);
+  assert.equal(E.price(m.essEarly[0].name, 'sc'), Math.min(...prices));
 });
 
 test('apply: restart clears the item and skips, skip marks a family', () => {
@@ -134,7 +134,7 @@ test('odds labels', () => {
 function twoAlloyGloves(astrid) {
   const cat = E.catalog(GLOVES, 82);
   return {
-    cls: 'gloves', base: GLOVES, ilvl: 82, runeforge: true, league: 'fr', astrid,
+    cls: 'gloves', base: GLOVES, ilvl: 82, runeforge: true, league: 'sc', astrid,
     targets: [
       [tgt(cat, 0, '+# to maximum Life', 'T1'), tgt(cat, 0, '+# to maximum Mana', 'T2'), tgt(cat, 0, '#% increased Runic Ward', 'Alloy')],
       [tgt(cat, 1, '+#% to Lightning Resistance', 'T2'), tgt(cat, 1, '+#% to Cold Resistance', 'T2'), tgt(cat, 1, '#% increased Cast Speed', 'Alloy')]
@@ -170,7 +170,7 @@ test('astrid: both alloys go on, with the rune socketed right before the second'
 test('astrid: an early essence and an alloy share the two crafted slots', () => {
   const cat = E.catalog(GLOVES, 82);
   const design = (astrid) => ({
-    cls: 'gloves', base: GLOVES, ilvl: 82, runeforge: false, league: 'fr', astrid,
+    cls: 'gloves', base: GLOVES, ilvl: 82, runeforge: false, league: 'sc', astrid,
     targets: [[tgt(cat, 0, '+# to maximum Life', 'T1'), tgt(cat, 0, '+# to maximum Mana', 'T3'), tgt(cat, 0, '#% increased Runic Ward', 'Alloy')],
       [tgt(cat, 1, '+#% to Lightning Resistance', 'T2'), tgt(cat, 1, '+#% to Cold Resistance', 'T2')]]
   });
@@ -190,7 +190,7 @@ function leggings(extra, astrid) {
   const top = (s, re) => { const F = cat.sides[s].find((f) => re.test(f.name)); const o = E.tierOptions(cat, F.f)[0]; return { f: F.f, mi: o.mi, lv: o.l }; };
   const P = [top(0, /^Movement Speed/)], S = [top(1, /^Rarity of Items/)];
   if (extra) { P.push(top(0, /^Runic Ward/)); S.push(top(1, /Socketed Augment/)); }
-  return { cls: 'boots', base: 'Cryptic Leggings', ilvl: 82, runeforge: false, league: 'fr', astrid, targets: [P, S] };
+  return { cls: 'boots', base: 'Cryptic Leggings', ilvl: 82, runeforge: false, league: 'sc', astrid, targets: [P, S] };
 }
 
 test('astrid: craft-only mods get the crafted slots before an essence takes one', () => {
@@ -209,7 +209,7 @@ test('astrid: a last target that needs a second crafted slot offers the rune, th
   const cat = E.catalog('Cryptic Leggings', 82);
   const lightning = tgt(cat, 1, '+#% to Lightning Resistance', 'T1');
   const design = (astrid) => ({
-    cls: 'boots', base: 'Cryptic Leggings', ilvl: 82, runeforge: false, league: 'fr', astrid,
+    cls: 'boots', base: 'Cryptic Leggings', ilvl: 82, runeforge: false, league: 'sc', astrid,
     targets: [[tgt(cat, 0, '+# to maximum Life', 'T2'), tgt(cat, 0, '#% increased Movement Speed', 'T1'), tgt(cat, 0, '#% increased Runic Ward', 'Alloy')],
       [tgt(cat, 1, '#% increased Rarity of Items found', 'T1'), lightning, tgt(cat, 1, '#% increased effect of Socketed Augment Items', 'Essence')]]
   });
@@ -237,7 +237,7 @@ test('crafted slot full: a target only a magic-item essence adds is a stop, not 
   const F = cat.sides[0].find((f) => f.t === '+# to Accuracy Rating' && E.tierOptions(cat, f.f).some((o) => o.label === 'Essence'));
   const o = E.tierOptions(cat, F.f).find((x) => x.label === 'Essence');
   const acc = { f: F.f, lv: o.l, mi: o.mi };
-  const design = { cls: 'bow', base: 'Warden Bow', ilvl: 82, league: 'fr', targets: [[acc], [tgt(cat, 1, '+# to maximum Runic Ward', 'Alloy')]] };
+  const design = { cls: 'bow', base: 'Warden Bow', ilvl: 82, league: 'sc', targets: [[acc], [tgt(cat, 1, '+# to maximum Runic Ward', 'Alloy')]] };
   const step = E.nextStep(design, { rarity: 'rare', done: {}, skip: {}, mods: [mod(cat, 1, '+# to maximum Runic Ward', 'Alloy', { crafted: true })] });
   assert.equal(step.kind, 'stop');
   assert.match(step.how, /only comes from a Greater Essence of Battle, which needs a magic item/);
@@ -249,7 +249,7 @@ test('crafted slot full: a target only a magic-item essence adds is a stop, not 
 function crown() {
   const cat = E.catalog('Cultist Crown', 82);
   const t = (s, re, label) => { const F = cat.sides[s].find((f) => re.test(f.name)); const o = E.tierOptions(cat, F.f).find((x) => x.label === label); return { f: F.f, mi: o.mi, lv: o.l }; };
-  return { cat, design: { cls: 'helmet', base: 'Cultist Crown', ilvl: 82, league: 'roa', targets: [
+  return { cat, design: { cls: 'helmet', base: 'Cultist Crown', ilvl: 82, league: 'hc', targets: [
     [t(0, /^Maximum Life$/, 'T1'), t(0, /^Maximum Mana$/, 'T1'), t(0, /^Mana Cost Efficiency$/, 'Alloy')],
     [t(1, /^Armour also applies to Elemental Damage$/, 'T1'), t(1, /^Life Regeneration per second$/, 'T1'), t(1, /^Damage taken Recouped as Life$/, 'Desecrated')]] } };
 }
@@ -318,7 +318,7 @@ test('astrid: only bases with augment sockets take the rune', () => {
   assert.ok(!E.socketable(E.BASE['Prismatic Ring']));
   assert.ok(!E.socketable(DATA.bases.find((b) => b.c === 'quiver')));
   const cat = E.catalog('Prismatic Ring', 82);
-  const plain = { cls: 'ring', base: 'Prismatic Ring', ilvl: 82, league: 'fr', targets: [[tgt(cat, 0, '+# to maximum Life')], [tgt(cat, 1, '+#% to Cold Resistance')]] };
+  const plain = { cls: 'ring', base: 'Prismatic Ring', ilvl: 82, league: 'sc', targets: [[tgt(cat, 0, '+# to maximum Life')], [tgt(cat, 1, '+#% to Cold Resistance')]] };
   const titles = (d) => E.plan(d, { rarity: 'none', mods: [] }).map((s) => s.title);
   assert.deepEqual(titles(Object.assign({ astrid: true }, plain)), titles(plain), 'ticking it on a ring changes nothing');
   assert.ok(!titles(plain).includes('Sockets and runes'), 'no socket step on a ring');
@@ -390,7 +390,7 @@ function walkTo(design, kind) {
 test('cost: if every roll lands is the plan’s required mats, priced once; misses drive the average', () => {
   const { design } = glovesDesign();
   const steps = E.plan(design, fresh());
-  const want = steps.reduce((a, s) => a + E.matsCost(reqMats(s), 'fr').sum, 0);
+  const want = steps.reduce((a, s) => a + E.matsCost(reqMats(s), 'sc').sum, 0);
   const cp = E.costPlan(design, fresh());
   close(cp.happy.div, want, 1e-9);
   assert.ok(cp.happy.base && cp.happy.known && cp.happy.stopsAt === null);
@@ -401,7 +401,7 @@ test('cost: if every roll lands is the plan’s required mats, priced once; miss
   const at = E.apply(walkTo(design, 'slam').st, { type: 'add', mods: [junk(1)] });
   const fixStep = E.nextStep(design, at);
   close(cp.risk.miss.each, fixStep.options.find((o) => o.key === fixStep.recommended).cost, 1e-9);
-  assert.ok(cp.avg.skipped.some((x) => x.name === 'Maximum Mana' && x.p > 0.5), 'reports the target the steps usually skip');
+  assert.ok(cp.avg.skipped.some((x) => x.name === 'Maximum Mana' && x.p > 0.3), 'reports the target the steps often skip');
 });
 
 test('cost: a desecration retried after Omen of Light matches the closed form', () => {
@@ -411,7 +411,7 @@ test('cost: a desecration retried after Omen of Light matches the closed form', 
   const miss = E.apply(st, { type: 'add', mods: [Object.assign(junk(step.side), { desec: true })] });
   const fix = E.nextStep(design, miss);
   assert.equal(fix.recommended, 'light');
-  const cL = fix.options.find((o) => o.key === 'light').cost, cD = E.matsCost(reqMats(step), 'fr').sum, p = step.odds.p;
+  const cL = fix.options.find((o) => o.key === 'light').cost, cD = E.matsCost(reqMats(step), 'sc').sum, p = step.odds.p;
   close(E.costPlan(design, st).avg.div, (cD + (1 - p) * cL) / p + E.costPlan(design, hit).avg.div, 1e-9);
 });
 
@@ -452,7 +452,7 @@ test('cost: a base that missed compares a new base with an Orb of Annulment', ()
   assert.equal(step.kind, 'fixMagic');
   const cc = E.choiceCosts(design, st, step);
   assert.deepEqual(cc.map((c) => c.key), ['restart', 'annul1']);
-  close(cc[1].now, E.price('annul', 'fr'), 1e-9);
+  close(cc[1].now, E.price('annul', 'sc'), 1e-9);
 });
 
 test('cost: the rune offer prices planning it with Astrid’s Creativity', () => {
@@ -484,14 +484,16 @@ test('cost: the order of the boxes doesn’t change the totals', () => {
 });
 
 test('cost: unknown prices are flagged, not guessed', () => {
-  const cat = E.catalog('Warden Bow', 82);
-  const F = cat.sides[0].find((f) => f.t === '+# to Accuracy Rating' && E.tierOptions(cat, f.f).some((o) => o.label === 'Essence'));
-  const o = E.tierOptions(cat, F.f).find((x) => x.label === 'Essence');
-  const d = (lg) => ({ cls: 'bow', base: 'Warden Bow', ilvl: 82, league: lg, targets: [[{ f: F.f, lv: o.l, mi: o.mi }], [tgt(cat, 1, '#% increased Attack Speed')]] });
-  const roa = E.costPlan(d('roa'), fresh()), fr = E.costPlan(d('fr'), fresh());
-  assert.equal(roa.happy.known, false); assert.equal(roa.avg.unknown, true);
-  assert.equal(fr.happy.known, true); assert.equal(fr.avg.unknown, false);
-  assert.ok(isFinite(roa.avg.div));
+  // its own price table, so a refresh of src/prices.js can't decide this test
+  const E2 = createEngine(DATA, Object.assign({}, PRICES, { p: Object.assign({}, PRICES.p, { 'Runic Alloy': [0.5, null] }) }));
+  const cat = E2.catalog('Prismatic Ring', 82);
+  const F = cat.sides[0].find((f) => f.alloy.some((a) => a.name === 'Runic Alloy'));
+  const o = E2.tierOptions(cat, F.f).find((x) => x.label === 'Alloy');
+  const d = (lg) => ({ cls: 'ring', base: 'Prismatic Ring', ilvl: 82, league: lg, targets: [[{ f: F.f, lv: o.l, mi: o.mi }], [tgt(cat, 1, '+#% to Fire Resistance', 'T2')]] });
+  const hc = E2.costPlan(d('hc'), fresh()), sc = E2.costPlan(d('sc'), fresh());
+  assert.equal(hc.happy.known, false); assert.equal(hc.avg.unknown, true);
+  assert.equal(sc.happy.known, true); assert.equal(sc.avg.unknown, false);
+  assert.ok(isFinite(hc.avg.div));
 });
 
 test('cost: cached, sliced and repeatable', () => {
@@ -524,7 +526,7 @@ test('cost: random designs give finite, sane numbers', () => {
       }
       return out;
     });
-    const d = { cls, base: b.n, ilvl: 82, league: rnd() < 0.5 ? 'fr' : 'roa', astrid: rnd() < 0.3, targets };
+    const d = { cls, base: b.n, ilvl: 82, league: rnd() < 0.5 ? 'sc' : 'hc', astrid: rnd() < 0.3, targets };
     const cp = E.costPlan(d, fresh());
     assert.ok(isFinite(cp.happy.div) && cp.happy.div >= 0, b.n);
     if (cp.avg) assert.ok(isFinite(cp.avg.div) && cp.avg.div >= 0 && cp.avg.bases >= 0 && cp.avg.stop >= -1e-9 && cp.avg.stop <= 1 + 1e-9, b.n);
@@ -553,7 +555,7 @@ test('cost: the shopping list merges the steps’ items and names what a miss ca
   assert.equal(sl.base.find((r) => r.k === 'Base').v, GLOVES);
   const regal = sl.rows.find((r) => r.k === 'pregal');
   assert.equal(regal.q, 1);
-  close(regal.total, E.price('pregal', 'fr'), 1e-9);
+  close(regal.total, E.price('pregal', 'sc'), 1e-9);
   assert.equal(sl.rows.find((r) => r.k === 'scrap').q, 4);
   assert.ok(sl.rows.find((r) => r.k === 'gexalt').chance.p < 0.1, 'the slam is chancy: bring spares');
   assert.ok(sl.misses.some((m) => m.type === 'fix' && /Annulment/.test(m.label)));
@@ -594,8 +596,8 @@ test('spend: an old entry with no spend is rebuilt from its title', () => {
   assert.deepEqual(E.deriveSpend(design, h), E.spendOf(rs, annul, annul.outcomes[0]));
   assert.deepEqual(E.deriveSpend(design, { t: rs.title, o: 'Start a new base', st: at, ps: at }), { sp: [], b: 0 }, 'Skip or new base: nothing');
   assert.equal(E.deriveSpend(design, { t: 'Some old title', o: 'Done', st: at, ps: at }), null, 'a step that no longer matches: not counted');
-  const s = E.spentOn([{ sp: [['o_dex_an', 1], ['annul', 1]], b: 0 }, { sp: [], b: 1 }], 'fr');
-  close(s.div, E.price('o_dex_an', 'fr') + E.price('annul', 'fr'), 1e-9);
+  const s = E.spentOn([{ sp: [['o_dex_an', 1], ['annul', 1]], b: 0 }, { sp: [], b: 1 }], 'sc');
+  close(s.div, E.price('o_dex_an', 'sc') + E.price('annul', 'sc'), 1e-9);
   assert.equal(s.bases, 1);
 });
 
@@ -628,10 +630,10 @@ test('cost: a step that waits for your call isn’t priced as if it were done', 
   const d = twoAlloyGloves(false);
   const steps = E.plan(d, fresh());
   const offer = steps[steps.length - 1];
-  const before = steps.slice(0, -1).reduce((a, s) => a + E.matsCost(reqMats(s), 'fr').sum, 0);
+  const before = steps.slice(0, -1).reduce((a, s) => a + E.matsCost(reqMats(s), 'sc').sum, 0);
   const happy = E.planCost(d, steps);
   close(happy.div, before, 1e-9, 'the rune and the alloy belong to a choice');
-  assert.ok(E.matsCost(reqMats(offer), 'fr').sum > 1, 'the offer has items of its own');
+  assert.ok(E.matsCost(reqMats(offer), 'sc').sum > 1, 'the offer has items of its own');
   let s = fresh();
   for (let j = 0; j < steps.length - 1; j++) s = E.apply(s, steps[j].project);
   assert.equal(E.costPlan(d, s).happy.stopsAt, 0);
@@ -639,15 +641,38 @@ test('cost: a step that waits for your call isn’t priced as if it were done', 
 });
 
 test('cost: when a fresh base never finishes, every choice that restarts is Infinity, never a huge number', () => {
-  const cat = E.catalog('Portent Amulet', 75);
-  const des = (s) => cat.sides[s].filter((F) => !F.tiers.length && F.lich.length);
+  const portent = E.catalog('Portent Amulet', 75);
+  const des = (s) => portent.sides[s].filter((F) => !F.tiers.length && F.lich.length);
   const t = (F) => ({ f: F.f, mi: F.lich[0].mi, lv: F.lich[0].l });
-  const d = { cls: 'amulet', base: 'Portent Amulet', ilvl: 75, league: 'fr', targets: [des(0).slice(0, 2).map(t), des(1).slice(0, 1).map(t)] };
-  assert.ok(E.costPlan(d, fresh()).capped);
-  const st = { rarity: 'magic', mods: [mod(cat, 0, '+# to maximum Life')], done: {}, skip: {} };
+  const pd = { cls: 'amulet', base: 'Portent Amulet', ilvl: 75, league: 'sc', targets: [des(0).slice(0, 2).map(t), des(1).slice(0, 1).map(t)] };
+  // desecration only needs a free slot on the rare, so a magic item's other prefix isn't a reason to start over
+  assert.equal(E.nextStep(pd, { rarity: 'magic', mods: [mod(portent, 0, '+# to maximum Life')], done: {}, skip: {} }).kind, 'regal');
+  // six top tiers on gloves, two of them only with a rune, and a removal for nearly every miss
+  const fam = (name, s) => E.catalog('Adherent Cuffs', 82).sides[s].find((F) => E.famName(F.f) === name);
+  const top = (name, s) => { const F = fam(name, s), o = E.tierOptions(E.catalog('Adherent Cuffs', 82), F.f)[0]; return { f: F.f, mi: o.mi, lv: o.l }; };
+  const d = { cls: 'gloves', base: 'Adherent Cuffs', ilvl: 82, league: 'sc', targets: [
+    [top('Damaging Ailments deal damage faster', 0), top('Runic Ward', 0), top('Accuracy Rating', 0)],
+    [top('Curse Magnitudes', 1), top('Surpassing chance to fire an additional Projectile', 1), top('Cold and Chaos Resistances', 1)]] };
+  const cp = E.costPlan(d, fresh());
+  assert.ok(cp.capped && !cp.loop && cp.avg === null);
+  const st = { rarity: 'rare', mods: [junk(0), junk(0), junk(0)], done: {}, skip: {} };
   const step = E.nextStep(d, st);
-  assert.equal(step.kind, 'fixMagic');
-  E.choiceCosts(d, st, step).forEach((c) => assert.equal(c.finish, Infinity, c.key));
+  assert.equal(step.kind, 'remove');
+  const by = Object.fromEntries(E.choiceCosts(d, st, step).map((c) => [c.key, c.finish]));
+  assert.equal(by.restart, Infinity);
+  assert.equal(by.annul, Infinity);
+});
+
+test('a second desecrated-only target doesn’t send the plan round and round: it says one is the limit', () => {
+  const cat = E.catalog('Portent Amulet', 75);
+  const des = cat.sides[0].filter((F) => !F.tiers.length && F.lich.length).slice(0, 2);
+  const d = { cls: 'amulet', base: 'Portent Amulet', ilvl: 75, league: 'sc', targets: [des.map((F) => ({ f: F.f, mi: F.lich[0].mi, lv: F.lich[0].l })), []] };
+  const st = { rarity: 'rare', mods: [{ id: 'a', s: 0, mi: des[0].lich[0].mi, mark: 'auto', desec: true }, junk(0), junk(0)], done: {}, skip: {} };
+  const step = E.nextStep(d, st);
+  assert.equal(step.kind, 'stop', 'the junk prefixes aren’t what’s in the way');
+  assert.match(step.how, /holds one desecrated modifier/);
+  assert.equal(E.limits(d).desec.length, 2, 'and the Design can warn about it');
+  assert.ok(E.costPlan(d, fresh()).avg, 'the plan has an average again');
 });
 
 test('spend: an entry without a title isn’t priced (and doesn’t throw)', () => {
@@ -655,11 +680,11 @@ test('spend: an entry without a title isn’t priced (and doesn’t throw)', () 
   assert.equal(E.deriveSpend(design, { o: 'Done', st: fresh(), ps: fresh() }), null);
 });
 
-test('cost: a new base that usually drops a target says so, and the loop is named on the choices', () => {
+test('cost: a new base that often drops a target says so, and the loop is named on the choices', () => {
   const { cat, design } = glovesDesign();
   const st = { rarity: 'rare', mods: [mod(cat, 0, '+# to maximum Life', 'T1'), mod(cat, 0, '+# to maximum Mana', 'T1'), mod(cat, 0, '#% increased Runic Ward', 'Alloy', { crafted: true }), junk(1)], done: {}, skip: {} };
   const by = Object.fromEntries(E.choiceCosts(design, st, E.nextStep(design, st)).map((c) => [c.key, c]));
-  assert.ok(by.restart.lose > 0.5 && by.restart.loseName === 'Maximum Mana', 'a fresh base usually ends without Maximum Mana');
+  assert.ok(by.restart.lose > 0.3 && by.restart.loseName === 'Maximum Mana', 'a fresh base often ends without Maximum Mana');
   assert.ok(by.annul.lose < 0.05, 'fixing this item keeps every target');
   const d = Object.assign({}, design, { runeforge: false, targets: [[design.targets[0][0], design.targets[0][1]], [tgt(cat, 1, '+#% to Cold Resistance', 'T2')]] });
   const st2 = { rarity: 'rare', mods: [mod(cat, 0, '+# to maximum Life', 'T1'), mod(cat, 0, '+# to maximum Mana', 'T2'), mod(cat, 1, '+#% to Cold Resistance', 'T6', { fract: true }), Object.assign(junk(1), { desec: true })], done: {}, skip: {} };
@@ -669,13 +694,10 @@ test('cost: a new base that usually drops a target says so, and the loop is name
 });
 
 test('cost: a chain past half its limit answers the average and the choices for one item from cache, render after render', () => {
-  // A review case: Warlord Cuirass, mid-craft at "Make room on the prefix side", with a chain of over 200 states.
-  // Before the fix, the average and the choices each started the chain again and threw the other's work away.
-  const byId = (k) => { const mi = DATA.ids.indexOf(k); assert.ok(mi >= 0, k); return { f: E.MODS[mi].f, mi, lv: E.MODS[mi].l }; };
-  const [ar, arb, th, regen, cold, attr] = ['LocalIncreasedPhysicalDamageReductionRatingPercent8_', 'LocalIncreasedArmourAndBase5', 'AttackerTakesDamage7',
-    'LifeRegeneration9', 'ColdResist7', 'ReducedLocalAttributeRequirements3'].map(byId);
-  const d = { cls: 'body', base: 'Warlord Cuirass', ilvl: 82, league: 'fr', targets: [[ar, arb, th], [regen, cold, attr]] };
-  const st = { rarity: 'rare', mods: [{ id: 'a', s: 0, mi: ar.mi, mark: 'auto' }, junk(0), junk(0), { id: 'c', s: 1, mi: cold.mi, mark: 'auto' }, { id: 'r', s: 1, mi: attr.mi, mark: 'auto' }, junk(1)], done: {}, skip: {} };
+  // Mid-craft at "Make room on the suffix side", with a chain of over 200 states. Once, the average and the choices each
+  // started the chain again and threw the other's work away.
+  const { design: d } = glovesDesign();
+  const st = E.apply(walkTo(d, 'slam').st, { type: 'add', mods: [junk(1)] });
   E.costReset();
   const steps = E.plan(d, st);
   assert.equal(steps[0].kind, 'remove');
@@ -697,7 +719,7 @@ test('cost: a chain past half its limit answers the average and the choices for 
 const GRASP = 'Grasping Mail', FATHER = "Runefather's Grasping Mail";
 function fatherDesign() {
   const cat = E.catalog(FATHER, 82);
-  return { cat, design: { cls: 'body', base: FATHER, ilvl: 82, runeforge: false, astrid: false, league: 'fr',
+  return { cat, design: { cls: 'body', base: FATHER, ilvl: 82, runeforge: false, astrid: false, league: 'sc',
     targets: [[tgt(cat, 0, 'to maximum Life', 'T2'), tgt(cat, 0, '#% increased Fire Damage', 'T1'), null], [tgt(cat, 1, 'Cast Speed', 'T2'), tgt(cat, 1, 'to Fire Resistance', 'T2'), null]] } };
 }
 
@@ -717,9 +739,10 @@ test('Grasping Mail rolls ring mods too, and plain body armour does not', () => 
 });
 
 test('Runefather’s Grasping Mail: Runic Ward only, so increased Armour, Evasion and Energy Shield do nothing', () => {
-  const dead = (n) => E.catalog(n, 82).sides.flat().filter((F) => F.dead).map((F) => F.t);
-  assert.deepEqual(dead(FATHER), ['#% increased Armour, Evasion and Energy Shield']);
-  assert.deepEqual(dead(GRASP), []);
+  const dead = (n, how) => E.catalog(n, 82).sides.flat().filter((F) => F.dead === how).map((F) => F.t);
+  assert.deepEqual(dead(FATHER, true), ['#% increased Armour, Evasion and Energy Shield']);
+  assert.ok(dead(FATHER, 'part').includes('#% increased Armour / +# to maximum Mana'), 'a hybrid’s other half still works');
+  assert.deepEqual(dead(GRASP, true).concat(dead(GRASP, 'part')), []);
   assert.ok(!E.catalog(FATHER, 82).sides[1].find((F) => /Energy Shield Recharge Rate/.test(F.t)).dead, 'recharge rate is global');
 });
 
@@ -753,12 +776,12 @@ test('Runefather’s Grasping Mail: buy a Grasping Mail, craft it, then three ch
 
 test('Grasping Mail: runeforging it takes Exceptional Verisium', () => {
   const cat = E.catalog(GRASP, 82);
-  const design = { cls: 'body', base: GRASP, ilvl: 82, runeforge: true, astrid: false, league: 'fr', targets: [[tgt(cat, 0, 'to maximum Life', 'T2'), null, null], [null, null, null]] };
+  const design = { cls: 'body', base: GRASP, ilvl: 82, runeforge: true, astrid: false, league: 'sc', targets: [[tgt(cat, 0, 'to maximum Life', 'T2'), null, null], [null, null, null]] };
   const steps = E.plan(design, fresh());
   const rf = steps.find((s) => s.key === 'runeforge');
   assert.deepEqual(rf.mats.map((m) => [m.k, m.q]), [['xverisium', 5]]);
   assert.ok(!steps.some((s) => s.key === 'runemaster'), 'only the Runefather’s goes on');
-  assert.ok(E.price('xverisium', 'fr') > 0);
+  assert.ok(E.price('xverisium', 'sc') > 0);
 });
 
 const GAME_TEXT = `Item Class: Gloves
@@ -777,7 +800,7 @@ Sockets: S
 Item Level: 80
 --------
 { Prefix Modifier "Athlete's" (Tier: 1) — Life }
-+147(120-149) to maximum Life
++147(140-159) to maximum Life
 { Prefix Modifier "Chalybeous" (Tier: 1) — Mana }
 +113(105-124) to maximum Mana
 { Crafted Prefix Modifier "Verisium" }
@@ -808,7 +831,7 @@ test('import: an item copied in game with Ctrl+Alt+C', () => {
   assert.equal(r.runeforged, true);
   assert.deepEqual(r.skipped, []);
   assert.deepEqual(r.mods.map((m) => [m.s, tierOf(r, m)]), [[0, 'T1'], [0, 'T1'], [0, 'alloy'], [1, 'T2'], [1, 'T3'], [1, 'T2']], 'the same tiers as the game');
-  assert.equal(E.MODS[r.mods[0].mi].x, '+(120-149) to maximum Life');
+  assert.equal(E.MODS[r.mods[0].mi].x, '+(140-159) to maximum Life');
   assert.ok(r.mods[2].crafted && !r.mods[2].desec);
   assert.ok(r.mods[5].desec && !r.mods[5].crafted);
   assert.ok(!r.mods[3].crafted && !r.mods[3].desec);
@@ -821,7 +844,7 @@ test('import: Ctrl+C without headers or ranges, a magic item, and text that is n
   const magic = E.importItem("Item Class: Gloves\nRarity: Magic\nAthlete's Blacksteel Gauntlets of the Ice\n--------\nItem Level: 81\n--------\n+120 to maximum Life\n+37% to Cold Resistance");
   assert.equal(magic.base, GLOVES);
   assert.equal(magic.rarity, 'magic');
-  assert.deepEqual(magic.mods.map((m) => E.MODS[m.mi].x), ['+(120-149) to maximum Life', '+(36-40)% to Cold Resistance']);
+  assert.deepEqual(magic.mods.map((m) => E.MODS[m.mi].x), ['+(120-139) to maximum Life', '+(36-40)% to Cold Resistance']);
   const unid = E.importItem('Item Class: Body Armours\nRarity: Rare\nGrasping Mail\n--------\nItem Level: 81\n--------\nUnidentified');
   assert.equal(unid.base, 'Grasping Mail');
   assert.ok(unid.unidentified);
@@ -850,7 +873,7 @@ test('special crafts: every one resolves on its base, with notes and sources', (
     assert.ok(sp.notes.length >= 3 && sp.notes.every((n) => n.h && n.p), sp.id + ' notes');
     assert.ok(sp.sources.length && sp.sources.every((x) => /^https:\/\//.test(x[1])), sp.id + ' sources');
     // the plan for it runs from a fresh base
-    const design = { cls: cat.cls, base: sp.base, ilvl: sp.ilvl, league: 'fr', targets: r.targets.map((side, s) => side.map((mi) => ({ f: E.MODS[mi].f, mi, lv: E.MODS[mi].l }))) };
+    const design = { cls: cat.cls, base: sp.base, ilvl: sp.ilvl, league: 'sc', targets: r.targets.map((side, s) => side.map((mi) => ({ f: E.MODS[mi].f, mi, lv: E.MODS[mi].l }))) };
     assert.equal(E.nextStep(design, fresh()).kind, 'base');
   }
   const father = E.specialTargets(S.list.find((x) => x.id === 'father'));
@@ -885,14 +908,14 @@ test('a kept mod can stand in for a target: Cold Resistance in place of Fire Res
   const cat = E.catalog(W, 82);
   const fam = (side, tmpl) => cat.sides[side].find((f) => f.t === tmpl).f;
   const design = {
-    cls: 'gloves', base: W, ilvl: 82, league: 'fr',
+    cls: 'gloves', base: W, ilvl: 82, league: 'sc',
     targets: [
       [tgt(cat, 0, 'Adds # to # Lightning damage to Attacks', 'T1'), tgt(cat, 0, 'Adds # to # Cold damage to Attacks', 'T1'), tgt(cat, 0, '#% increased Evasion and Energy Shield', 'T1')],
-      [tgt(cat, 1, '+# to Level of all Melee Skills', 'T1'), tgt(cat, 1, '#% increased Critical Damage Bonus', 'T1'), tgt(cat, 1, '+#% to Fire Resistance', 'T2')]
+      [tgt(cat, 1, '+# to Level of all Melee Skills', 'T1'), tgt(cat, 1, '#% increased Critical Hit Chance', 'T1'), tgt(cat, 1, '+#% to Fire Resistance', 'T2')]
     ]
   };
   const cold = mod(cat, 1, '+#% to Cold Resistance', 'T4');
-  const st = { rarity: 'rare', done: {}, skip: {}, mods: [mod(cat, 0, '#% increased Evasion and Energy Shield', 'T1'), cold, mod(cat, 1, '#% increased Critical Damage Bonus', 'T1')] };
+  const st = { rarity: 'rare', done: {}, skip: {}, mods: [mod(cat, 0, '#% increased Evasion and Energy Shield', 'T1'), cold, mod(cat, 1, '#% increased Critical Hit Chance', 'T1')] };
   // As junk it blocks a suffix target, and every target on that side can be skipped, the hardest first
   const rm = E.nextStep(design, st);
   assert.equal(rm.kind, 'remove');
@@ -940,7 +963,7 @@ const BUILD_STEP = (n, label, gloves) => JSON.stringify({
 
 test('build files: an item’s base and mods, each at the tier its value falls in', () => {
   const r = E.buildItem('Runeforged Blacksteel Gauntlets\n1. +190 to maximum Life\n2. +105 to maximum Mana\n3. +41% to Fire Resistance\n' +
-    '4. +36% to Cold Resistance\n5. 25% increased Critical Damage Bonus\n6. 24% increased Runic Ward\n\nRubDubDucky is a pretty cool guy');
+    '4. +36% to Cold Resistance\n5. 25% increased Critical Hit Chance\n6. 24% increased Runic Ward\n\nRubDubDucky is a pretty cool guy');
   assert.equal(r.base, 'Blacksteel Gauntlets');
   assert.equal(r.cls, 'gloves');
   assert.equal(r.runeforged, true);
@@ -950,7 +973,7 @@ test('build files: an item’s base and mods, each at the tier its value falls i
   assert.deepEqual(got['Maximum Mana'], ['T1', '']);
   assert.deepEqual(got['Fire Resistance'], ['T1', '']);
   assert.deepEqual(got['Cold Resistance'], ['T2', '']);
-  assert.deepEqual(got['Critical Damage Bonus'], ['T2', '']);
+  assert.deepEqual(got['Critical Hit Chance'], ['T2', '']);
   assert.equal(got['Runic Ward'][0], 'alloy', 'a mod only an alloy adds is crafted');
   assert.ok(r.mods.find((m) => /Runic Ward/.test(m.text)).crafted);
   assert.deepEqual(r.skipped, ['RubDubDucky is a pretty cool guy'], 'a note isn’t a mod');
@@ -1011,15 +1034,15 @@ test('build files: a hybrid written as two lines, values with two numbers, and m
     const r = E.buildItem(txt), cat = E.catalog(r.base, 82);
     return { r, list: r.mods.map((m) => [m.s ? 'S' : 'P', E.famName(E.MODS[m.mi].f), E.labelTier(cat, { f: E.MODS[m.mi].f, mi: m.mi }), m.off || '']) };
   };
-  // the real Endgame Step 3 staff: cast speed (line 3) and extra cold (line 7) are one alloy
-  const staff = mods('Gelid Staff\n1. 149% increased Spell Damage\n2. +7 to Level of all Cold Spell Skills\n3. 39% increased Cast Speed\n4. 60% increased Critical Hit Chance for Spells\n' +
-    '5. Gain 49% of Damage as Extra Cold Damage\n6. Gain 49% of Damage as Extra Lightning Damage\n7. Gain 11% of Elemental Damage as Extra Cold Damage');
+  // a staff whose cast speed (line 3) and extra cold (line 7) are one alloy
+  const staff = mods('Gelid Staff\n1. 90% more Spell Damage\n2. +5 to Level of all Cold Spell Skills\n3. 39% increased Cast Speed\n4. 95% increased Critical Hit Chance for Spells\n' +
+    '5. Gain 49% of Damage as Extra Cold Damage\n6. 92% increased Mana Regeneration Rate\n7. Gain 11% of Elemental Damage as Extra Cold Damage');
   const hy = staff.r.mods.find((m) => /Cast Speed/.test(m.text));
   assert.equal(DATA.ids[hy.mi], 'AlloyCastSpeedDamageAsExtraColdHybrid1');
   assert.ok(hy.crafted);
   assert.deepEqual(staff.r.skipped, []);
   assert.deepEqual([0, 1].map((s) => staff.r.mods.filter((m) => m.s === s).length), [3, 3]);
-  assert.equal(mods('Gelid Staff\n40% increased Cast Speed').list[0][2], 'T3', 'cast speed alone still rolls');
+  assert.equal(mods('Gelid Staff\n40% increased Cast Speed').list[0][2], 'T2', 'cast speed alone still rolls');
   // values that fit no tier of a hybrid stay two mods
   assert.deepEqual(mods('Sirenscale Gloves\n1. 56% increased Energy Shield\n2. +100 to maximum Life').list.map((x) => x[1]), ['Energy Shield', 'Maximum Life']);
   // "Adds X to Y": every value counts
@@ -1105,11 +1128,11 @@ test('build files: ranges written as the goal, single stats that only look like 
     return r.mods.map((m) => [E.famName(E.MODS[m.mi].f), E.labelTier(cat, { f: E.MODS[m.mi].f, mi: m.mi }), m.off || '']);
   };
   assert.deepEqual(one('Sapphire Ring\n+(60-69) to maximum Life'), [['Maximum Life', 'T4', '']], 'a written range counts as its low end');
-  assert.deepEqual(one('Gelid Staff\n(38-43)% increased Cast Speed')[0].slice(1), ['T3', '']);
+  assert.deepEqual(one('Gelid Staff\n(38-43)% increased Cast Speed')[0].slice(1), ['T2', '']);
   assert.deepEqual(one('Hardwood Spear\n+347 to Accuracy Rating\n8% increased Attack Speed').map((x) => x[0]), ['Accuracy Rating', 'Attack Speed'], 'two rolled mods, not an alloy');
   assert.deepEqual(one('Stocky Mitts\n27% increased Armour\n+30 to maximum Life').map((x) => x[0]), ['Armour', 'Maximum Life']);
   // two cast speed lines: the one that fits the alloy's slot goes to the alloy, the other rolls
-  const st = one('Gelid Staff\n50% increased Cast Speed\n39% increased Cast Speed\nGain 11% of Elemental Damage as Extra Cold Damage');
+  const st = one('Gelid Staff\n48% increased Cast Speed\n39% increased Cast Speed\nGain 11% of Elemental Damage as Extra Cold Damage');
   assert.deepEqual(st.map((x) => x[1] + (x[2] ? ' ' + x[2] : '')), ['T1', 'alloy']);
   // a crafted-only pair whose sum fits but a value is under its slot is 'under', not 'over'
   assert.equal(E.buildItem('Crude Bow\n20% increased Physical Damage\n+6 to all Attributes').mods[0].off, 'under');
