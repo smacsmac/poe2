@@ -235,7 +235,7 @@
     if (!o || !o.cls || !CLS[o.cls] || !BASES[o.cls]) return null;
     // a base a patch renamed keeps its craft; one that's gone falls back to the slot's usual base
     var bn = E.baseName(o.base), base = bn && E.BASE[bn].c === o.cls ? bn : defaultBase(o.cls);
-    var ilvl = Math.max(1, Math.min(100, o.ilvl || 82)), cat = E.catalog(base, ilvl), old = { base: bn ? null : o.base || null, off: [], now: [] };
+    var ilvl = Math.max(1, Math.min(100, o.ilvl || 82)), cat = E.catalog(base, ilvl), old = { base: bn ? null : o.base || null, was: base === bn && bn !== o.base ? o.base : null, off: [], now: [] };
     var c = {
       id: o.id, cls: o.cls, base: base, ilvl: ilvl, runeforge: !!o.rf, astrid: !!o.as,
       targets: savedTargets(o.t || [], cat, old),
@@ -254,7 +254,7 @@
       at: o.at || 0, dev: o.dev || ''
     };
     fitTargets(c);
-    if (old.base || old.off.length || old.now.length) c.old = old;   // what a patch changed in it, said on the Design (not saved)
+    if (old.base || old.was || old.off.length || old.now.length) c.old = old;   // what a patch changed in it, said on the Design (not saved)
     // The plan always follows the item now: an old save made before that may still hold a plan from an older item
     if (c.st) c.planSt = clone(c.st);
     c.stale = false;
@@ -622,6 +622,7 @@
     var o = c.old, li = [];
     if (!o) return '';
     if (o.base) li.push('The base ' + o.base + ' no longer exists, so this is the slot’s usual one.');
+    if (o.was) li.push('Its base, ' + o.was + ', is ' + c.base + ' now.');
     if (o.off.length) li.push('Taken off, since ' + (o.off.length > 1 ? 'they don’t' : 'it doesn’t') + ' roll here any more: ' + listAnd(o.off) + '.');
     if (o.now.length) li.push('Now at the nearest tier: ' + listAnd(o.now) + '.');
     return '<div class="rf-toggle rf-info old-info" role="note">' + ico('u-list') + '<span>Updated for patch 1.0<small>' + esc(li.join(' ')) + '</small></span></div>';

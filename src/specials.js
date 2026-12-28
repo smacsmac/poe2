@@ -179,7 +179,7 @@
       notes: [
         { h: 'How it works', p: 'With Kolr’s Hunt in a socket, gloves can roll its Marksman mods with ordinary currency. The rune can’t be taken out again, so it goes in just before the rolls it helps.' },
         { h: 'Who buys it', p: 'Projectile builds with money to spend: Maxroll’s Rain of Arrows Master at Arms makes this kind of pair for its last setup, and its Freezing Trap Infiltrator wants +2 to Level of all Projectile Skills on Vaal Wraps.' },
-        { h: 'Watch out', p: 'The rune is a good part of the cost, and it’s spent as soon as it’s socketed. See what finished pairs sell for before you buy one.' }
+        { h: 'Watch out', p: 'The rune is cheap; the misses aren’t. Both of its mods are long shots, so before you start, tick Show prices in the Shopping list for today’s average, and see what finished pairs sell for.' }
       ],
       sources: [NINJA, ARROWS, TRAPS]
     },

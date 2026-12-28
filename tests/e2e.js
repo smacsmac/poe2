@@ -512,6 +512,7 @@ async function addTarget(page, side, i, query, famText) {
     await p.waitForSelector('#spbox:not([hidden])');
     const [sw6, w6] = await p.evaluate(() => [document.documentElement.scrollWidth, window.innerWidth]);
     assert.ok(sw6 <= w6, 'no sideways scroll with the special list open');
+    await p.waitForTimeout(250);   // the dialog fades in
     await p.screenshot({ path: `${OUT}/phone-special.png` });
     await p.locator('[data-act="sp-pick"][data-k="ma-gloves"]').tap();
     assert.equal(await p.locator('.bp-name').textContent(), 'Secured Wraps');
@@ -813,6 +814,7 @@ async function addTarget(page, side, i, query, famText) {
     // a renamed base, a reworked mod, and one that is gone
     await open('body');
     assert.equal(await o.locator('.bp-name').textContent(), 'Umbral Garb');
+    assert.match(await o.locator('.old-info').innerText(), /Its base, Devout Garb, is Umbral Garb now\./);
     await open('xbow');
     assert.ok((await o.locator('.box:not(.empty) .box-text').allInnerTexts()).includes('(57–66)% increased Critical Hit Chance'), 'its critical hit chance, as weapons have it now');
     assert.equal(await o.locator('.box:not(.empty)').count(), 6);

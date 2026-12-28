@@ -116,6 +116,7 @@
 
 *{box-sizing:border-box}
 html{-webkit-text-size-adjust:100%}
+[hidden]{display:none!important}   /* closed dialogs and drawers, wherever the page is embedded */
 body{margin:0;background:radial-gradient(80rem 30rem at 50% -12rem,var(--page-light),transparent 72%) no-repeat,var(--bg);color:var(--fg);font-family:var(--font-body);font-size:1rem;line-height:1.5;font-variant-numeric:lining-nums;-webkit-font-smoothing:antialiased;padding-bottom:var(--tab-h)}
 button,input,select{font:inherit;color:inherit}
 button{cursor:pointer}
@@ -584,7 +585,7 @@ main{max-width:96rem;margin:0 auto;padding-inline:clamp(16px,2.5vw,32px);padding
 .mats li.mopt::before{background:transparent;border:1px solid var(--brass)}
 .mats .p{margin-left:auto;font-family:var(--font-mono);font-size:.8rem;color:var(--muted);white-space:nowrap;font-variant-numeric:tabular-nums}
 .mats .p.hi{color:var(--pricey)}
-.mats .q{color:var(--muted);font-size:.85rem}
+.mats .q{margin-left:.2rem;color:var(--muted);font-size:.85rem;font-weight:400;letter-spacing:0;text-transform:none}
 .pertry{display:flex;justify-content:space-between;font-size:.9rem;line-height:1.3;color:var(--muted);border-top:1px dashed var(--line-2);padding-top:.35rem}
 .pertry b{font-family:var(--font-mono);font-size:.82rem;color:var(--fg);font-weight:500}
 .note{font-size:.92rem;color:var(--muted);line-height:1.5}
@@ -1876,7 +1877,7 @@ main{max-width:96rem;margin:0 auto;padding-inline:clamp(16px,2.5vw,32px);padding
       notes: [
         { h: 'How it works', p: 'With Kolr’s Hunt in a socket, gloves can roll its Marksman mods with ordinary currency. The rune can’t be taken out again, so it goes in just before the rolls it helps.' },
         { h: 'Who buys it', p: 'Projectile builds with money to spend: Maxroll’s Rain of Arrows Master at Arms makes this kind of pair for its last setup, and its Freezing Trap Infiltrator wants +2 to Level of all Projectile Skills on Vaal Wraps.' },
-        { h: 'Watch out', p: 'The rune is a good part of the cost, and it’s spent as soon as it’s socketed. See what finished pairs sell for before you buy one.' }
+        { h: 'Watch out', p: 'The rune is cheap; the misses aren’t. Both of its mods are long shots, so before you start, tick Show prices in the Shopping list for today’s average, and see what finished pairs sell for.' }
       ],
       sources: [NINJA, ARROWS, TRAPS]
     },
@@ -4912,7 +4913,7 @@ window.CHANGES = [
     if (!o || !o.cls || !CLS[o.cls] || !BASES[o.cls]) return null;
     // a base a patch renamed keeps its craft; one that's gone falls back to the slot's usual base
     var bn = E.baseName(o.base), base = bn && E.BASE[bn].c === o.cls ? bn : defaultBase(o.cls);
-    var ilvl = Math.max(1, Math.min(100, o.ilvl || 82)), cat = E.catalog(base, ilvl), old = { base: bn ? null : o.base || null, off: [], now: [] };
+    var ilvl = Math.max(1, Math.min(100, o.ilvl || 82)), cat = E.catalog(base, ilvl), old = { base: bn ? null : o.base || null, was: base === bn && bn !== o.base ? o.base : null, off: [], now: [] };
     var c = {
       id: o.id, cls: o.cls, base: base, ilvl: ilvl, runeforge: !!o.rf, astrid: !!o.as,
       targets: savedTargets(o.t || [], cat, old),
@@ -4931,7 +4932,7 @@ window.CHANGES = [
       at: o.at || 0, dev: o.dev || ''
     };
     fitTargets(c);
-    if (old.base || old.off.length || old.now.length) c.old = old;   // what a patch changed in it, said on the Design (not saved)
+    if (old.base || old.was || old.off.length || old.now.length) c.old = old;   // what a patch changed in it, said on the Design (not saved)
     // The plan always follows the item now: an old save made before that may still hold a plan from an older item
     if (c.st) c.planSt = clone(c.st);
     c.stale = false;
@@ -5299,6 +5300,7 @@ window.CHANGES = [
     var o = c.old, li = [];
     if (!o) return '';
     if (o.base) li.push('The base ' + o.base + ' no longer exists, so this is the slot’s usual one.');
+    if (o.was) li.push('Its base, ' + o.was + ', is ' + c.base + ' now.');
     if (o.off.length) li.push('Taken off, since ' + (o.off.length > 1 ? 'they don’t' : 'it doesn’t') + ' roll here any more: ' + listAnd(o.off) + '.');
     if (o.now.length) li.push('Now at the nearest tier: ' + listAnd(o.now) + '.');
     return '<div class="rf-toggle rf-info old-info" role="note">' + ico('u-list') + '<span>Updated for patch 1.0<small>' + esc(li.join(' ')) + '</small></span></div>';
