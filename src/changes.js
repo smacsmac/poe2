@@ -2,6 +2,7 @@
    Newest first. A feature built over several versions is one line with a range (v: [from, to]).
    **Bold** marks a button or tab's name as the app shows it. Add a line for every version published to main. */
 window.CHANGES = [
+  { v: [19, 19], t: 'Prices on the site (smacsmac.github.io/poe2) refresh every day by themselves. The date is in **Reference**, under the materials.' },
   { v: [18, 18], t: 'New slots: **Jewel**, **Flask** and **Charm**, at the end of the slot list, with Liquid Emotions, baubles and the rest of what goes into them.' },
   { v: [18, 18], t: 'A fourth suffix: tick **Use Serle’s Triumph** on the Design screen and the steps socket the rune before the last suffix goes on.' },
   { v: [18, 18], t: '**Search on trade** opens the game’s trade site with the base you need filled in. **Look for one already made** on the Design screen searches for the finished item.' },

@@ -1209,7 +1209,7 @@ main{max-width:96rem;margin:0 auto;padding-inline:clamp(16px,2.5vw,32px);padding
         <span class="brand-mark" aria-hidden="true"></span>
         <span class="brand-name">Crafting Playbook</span>
       </a>
-      <button type="button" class="brand-v" data-act="news-open" aria-haspopup="dialog" aria-label="Version V18: what’s new" title="What each version added">V18<i class="bv-dot" aria-hidden="true" hidden></i></button>
+      <button type="button" class="brand-v" data-act="news-open" aria-haspopup="dialog" aria-label="Version V19: what’s new" title="What each version added">V19<i class="bv-dot" aria-hidden="true" hidden></i></button>
       <span class="brand-sub">PoE2 · 1.0.1</span>
     </div>
     <nav class="tabs" aria-label="Screens">
@@ -1427,7 +1427,7 @@ main{max-width:96rem;margin:0 auto;padding-inline:clamp(16px,2.5vw,32px);padding
       <ul class="rules">
         <li><b>Mods, tiers and bases</b><span>Path of Building's PoE2 game data (dev branch, December 24, 2026, patch 1.0.1): every base, which mods can roll on it, each tier's values and level, essences, alloys, desecrated (lich) mods, the Genesis Tree's caster and minion mods, Otherworldly and Bloodforged mods, the rune sets, and what jewels, flasks and charms can roll.</span></li>
         <li><b>Trade searches</b><span>The Search on trade links open pathofexile.com with the base, item level and mods filled in, cheapest first. The site shows live listings, so its prices beat every estimate here.</span></li>
-        <li><b>Prices</b><span>poe.ninja averages for Conquerors of Wraeclast (softcore and hardcore) and the two permanent leagues, Early Access and Standard, December 28, 2026. Switch league at the top. Characters from before 1.0 are in Early Access. A dash means nobody traded that item there. Prices move daily, so check before a big buy.</span></li>
+        <li><b>Prices</b><span>poe.ninja averages for Conquerors of Wraeclast (softcore and hardcore) and the two permanent leagues, Early Access and Standard, December 28, 2026. Switch league at the top. Characters from before 1.0 are in Early Access. A dash means nobody traded that item there. The page at smacsmac.github.io/poe2 gets new ones every day; a copy inside Claude gets them when it’s updated. They move all day long, so check before a big buy.</span></li>
         <li><b>Odds are rough</b><span>The game data doesn't publish spawn weights, so every eligible tier counts the same. Real odds favour common mods and low tiers, so treat a "1 in 20" as "about that, often worse for top tiers".</span></li>
         <li><b>Check in game</b><span>Hover the orb and the Well of Souls options before you commit. The game's tooltip always wins over this tool.</span></li>
       </ul>
@@ -2377,6 +2377,7 @@ main{max-width:96rem;margin:0 auto;padding-inline:clamp(16px,2.5vw,32px);padding
    Newest first. A feature built over several versions is one line with a range (v: [from, to]).
    **Bold** marks a button or tab's name as the app shows it. Add a line for every version published to main. */
 window.CHANGES = [
+  { v: [19, 19], t: 'Prices on the site (smacsmac.github.io/poe2) refresh every day by themselves. The date is in **Reference**, under the materials.' },
   { v: [18, 18], t: 'New slots: **Jewel**, **Flask** and **Charm**, at the end of the slot list, with Liquid Emotions, baubles and the rest of what goes into them.' },
   { v: [18, 18], t: 'A fourth suffix: tick **Use Serle’s Triumph** on the Design screen and the steps socket the rune before the last suffix goes on.' },
   { v: [18, 18], t: '**Search on trade** opens the game’s trade site with the base you need filled in. **Look for one already made** on the Design screen searches for the finished item.' },
@@ -7588,7 +7589,7 @@ window.CHANGES = [
     var cat = catOf(c), b = cat.base, design = designOf(c);
     var skip = (c.st && c.st.skip) || {};
     var L = [];
-    L.push('Path of Exile 2 crafting, patch 1.0.1. This is a craft I’m working on, copied from the crafting planner app I use (PoE2 Crafting Playbook V18). Prices are from the ' + LG_NAME[app.league] + ' league, in divines (div) and exalts (ex).');
+    L.push('Path of Exile 2 crafting, patch 1.0.1. This is a craft I’m working on, copied from the crafting planner app I use (PoE2 Crafting Playbook V19). Prices are from the ' + LG_NAME[app.league] + ' league, in divines (div) and exalts (ex).');
     L.push('How to read it: T1 is a mod’s best tier. Crafted mods come from an essence or an alloy, one per item (two with the rune Astrid’s Creativity socketed). Desecrated mods come from a desecration at the Well of Souls, one per item. Fractured mods (from a Fracturing Orb, a Forgemark or a Bloodmark at the Reforging Bench) can’t be removed or changed. The app’s odds count every eligible tier as equally likely, so they’re rough.');
     L.push('', 'THE ITEM');
     L.push(c.base + ' (' + CLS[c.cls].n + (b.sub ? ', ' + b.sub : '') + ')' + lvTxt(flat(c) ? '' : c.ilvl, ', ') + '.');
@@ -8094,7 +8095,7 @@ window.CHANGES = [
      The version a viewer last read is kept (LS_SEEN); a dot on the version says there's something newer, and the box
      tags those lines New. */
   var LS_SEEN = 'poe2-crafting-playbook-seen';
-  var APP_V = parseInt('V18'.slice(1), 10) || 0;
+  var APP_V = parseInt('V19'.slice(1), 10) || 0;
   var CHANGES = (window.CHANGES || []).filter(function (x) { return x && Array.isArray(x.v) && typeof x.t === 'string'; })
     .sort(function (a, b) { return (b.v[1] - a.v[1]) || (b.v[0] - a.v[0]); });
   var newsRet = null;

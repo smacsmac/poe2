@@ -11,20 +11,21 @@ Plan a Path of Exile 2 craft from an empty base to a finished item: armour, weap
 - **Copy for a chat** on both screens copies your craft as text (the base, what you want, where the item is now and the steps) to paste into Claude or ChatGPT when you want to talk it through.
 - **Reference**: the general crafting order, rules, quick fixes and every main material with where it drops and its price (Conquerors of Wraeclast, softcore or hardcore, or the permanent leagues Early Access and Standard).
 - **Story**: new to Path of Exile 2's story? Read it at 50, 100, 250, 500 or 1,000 words, plus a fact at a time.
-- **What's new**: click the version number in the header (V18...) to see what each version added, one line each, newest first. A dot on it means something new since you last looked.
+- **What's new**: click the version number in the header (V19...) to see what each version added, one line each, newest first. A dot on it means something new since you last looked.
 
-Data comes from [Path of Building PoE2](https://github.com/PathOfBuildingCommunity/PathOfBuilding-PoE2)'s game files. A few mods it doesn't have yet come from [poe2db](https://poe2db.tw/us/). Prices are a poe.ninja snapshot (December 27–28, 2026). Odds are rough: the game data has no spawn weights, so every tier counts the same.
+Data comes from [Path of Building PoE2](https://github.com/PathOfBuildingCommunity/PathOfBuilding-PoE2)'s game files. A few mods it doesn't have yet come from [poe2db](https://poe2db.tw/us/). Prices are poe.ninja averages; on the site they refresh every day by themselves. Odds are rough: the game data has no spawn weights, so every tier counts the same.
 
 ## Use it
 
-- Open `docs/index.html` in a browser, or `npm run serve` and go to http://localhost:8080.
+- Online: https://smacsmac.github.io/poe2/, with prices refreshed every day.
+- Or open `docs/index.html` in a browser, or `npm run serve` and go to http://localhost:8080.
 - In claude.ai it runs as an artifact, where crafts sync to your account between devices. As a plain page they're kept in the browser. The Saved button in the header shows which, and the gold + next to it starts a new craft.
 
 ## Develop
 
 ```bash
 npm run build   # assemble docs/index.html and dist/artifact.html
-npm test        # planner tests
+npm test        # planner tests, and checks on the prices of the day
 npm run e2e     # browser walk-through (needs Playwright)
 npm run data    # refresh game data from Path of Building
 npm run prices  # refresh prices from poe.ninja
